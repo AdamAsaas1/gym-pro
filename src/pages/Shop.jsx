@@ -2,13 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ShoppingBag, Plus, Minus, X, Search, Truck, Store, Phone, MessageCircle, Instagram, Trash2, ChevronLeft, ArrowRight,
   Menu, MapPin, Heart, Share2, Check, Wallet, Dumbbell, Shirt, FlaskConical, LayoutGrid, Package, SlidersHorizontal, Clock3,
-  ChevronRight, SearchX, CornerDownLeft, Gift,
+  ChevronRight, SearchX, CornerDownLeft, Gift, Volume2, VolumeX, RotateCw,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { getShopInfo, getShopProducts, getShopProduct, createShopOrder, trackShopOrder } from '../api/client';
+import i18next from 'i18next';
+import { getShopInfo, getShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
 import { linkedProductId, productLink, productPath, queryWithoutProduct } from './shopUrls';
 import { createSearch, fold, highlight } from './shopSearch';
+import { CartBar, HeroPlate } from './shop/RackParts';
+import { usePlateImages } from './shop/rackHooks';
+import { StoryBubbles, StoryViewer } from './shop/Stories';
+import { clank, isMuted, onMuteChange, puff, puffAt, setMuted, whoosh } from './shop/fx';
+import CUTOUTS from './shop/cutouts.json';
+import BLACKOUTS from './shop/blackouts.json';
+import XmasRack from './shop/XmasRack';
+import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
+import './ShopRack.css';
 
 const CART_KEY = 'asaas_shop_cart_v1';
 const UTM_KEY = 'asaas_shop_utm_v1';
@@ -47,6 +57,8 @@ const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const fmt = (n) => `⁦${Math.round(n * 100) / 100} DH⁩`;
 const unitPrice = (p) => (p.promo && p.promo > 0 && p.promo < p.price ? p.promo : p.price);
 const discount = (p) => (p.promo > 0 && p.promo < p.price ? Math.round((1 - p.promo / p.price) * 100) : 0);
+// Dates in the shop's language (the browser's own locale may differ).
+const shopDate = (iso, opts) => new Date(`${iso}T12:00`).toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', opts);
 const safeRead = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const safeWrite = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -106,9 +118,115 @@ function useEscape(onClose) {
   }, [onClose]);
 }
 
+// Phone bottom sheet: pull it down (from the top of its content) to close it, like a native app.
+// Follows the finger, closes past ~110 px or on a quick flick, springs back otherwise.
+function useSwipeDown(ref, onClose) {
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !window.matchMedia('(max-width: 759px)').matches) return undefined;
+    const overlay = el.parentElement;
+    let y0 = 0, x0 = 0, t0 = 0, dy = 0, drag = false, track = false;
+    const set = (y, anim) => {
+      el.style.transition = anim ? 'transform .26s cubic-bezier(.2,.8,.2,1)' : 'none';
+      el.style.transform = y ? `translateY(${y}px)` : '';
+      if (overlay) { overlay.style.transition = el.style.transition.replace('transform', 'background-color'); overlay.style.backgroundColor = y ? `rgba(0,0,0,${Math.max(0, 0.6 - y / 900)})` : ''; }
+    };
+    const start = (e) => {
+      if (e.touches.length !== 1) return;
+      track = el.scrollTop <= 0; drag = false; dy = 0;
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = performance.now();
+    };
+    const move = (e) => {
+      if (!track) return;
+      const d = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+      if (!drag) {
+        if (Math.abs(dx) > Math.abs(d) || d < 0) { if (Math.abs(dx) > 8 || d < -8) track = false; return; }
+        if (d < 8 || el.scrollTop > 0) return;
+        drag = true; y0 += 8;
+      }
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      e.preventDefault();
+      set(dy, false);
+    };
+    const end = () => {
+      if (!drag) { track = false; return; }
+      drag = false; track = false;
+      const fast = dy > 40 && dy / Math.max(1, performance.now() - t0) > 0.6;
+      if (dy > 110 || fast) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { close.current(); return; }
+        set(el.offsetHeight + 40, true);
+        setTimeout(() => close.current(), 220);
+      } else set(0, true);
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
+  }, [ref]);
+}
+
+// Packs: complete packs in the cart take their discount, biggest first, each product in one pack at
+// a time. The server applies the same rule to the real prices when the order arrives.
+function packDiscount(packs, lines) {
+  const left = {}; const price = {};
+  lines.forEach((l) => { left[l.product.id] = (left[l.product.id] || 0) + l.qty; price[l.product.id] = unitPrice(l.product); });
+  const offers = packs
+    .filter((pk) => pk.product_ids.length >= 2 && pk.discount_pct > 0)
+    .map((pk) => ({ pk, per: (pk.product_ids.reduce((s, id) => s + (price[id] || 0), 0) * Math.min(pk.discount_pct, 50)) / 100 }))
+    .sort((a, b) => b.per - a.per);
+  let amount = 0; const names = [];
+  offers.forEach(({ pk, per }) => {
+    if (!pk.product_ids.every((id) => left[id] > 0)) return;
+    const sets = Math.min(...pk.product_ids.map((id) => left[id]));
+    pk.product_ids.forEach((id) => { left[id] -= sets; });
+    amount += per * sets; names.push(sets > 1 ? `${pk.name} ×${sets}` : pk.name);
+  });
+  return { amount: Math.round(amount), names }; // whole dirhams, like the server
+}
+
+// The gym on Google Maps (ASAAS Club, Boukhalef).
+const MAPS_URL = 'https://maps.app.goo.gl/EMsmbFxAEeuiEE3a8';
+// Cut-out photos (studio background removed once, each one checked by eye) are static files
+// in public/shop-cut, named <product>-<photo>-<photo version>. A photo without a checked
+// cut-out (a new product, or a photo the owner replaced) is shown as it is, in a light label.
+const CUT_KEYS = new Set(CUTOUTS);
+const cutUrl = (src) => {
+  const m = src && src.match(/\/shop\/products\/(\d+)\/images\/(\d+)\?v=([\w-]+)/);
+  const key = m && `${m[1]}-${m[2]}-${m[3]}`;
+  return key && CUT_KEYS.has(key) ? `/shop-cut/${key}.webp` : null;
+};
+// Clothing and accessories: the same photo with the product on a plain black studio background
+// (public/shop-black, made once and checked like the cut-outs). Without one, the photo as it is.
+const BLACK_KEYS = new Set(BLACKOUTS);
+const blackUrl = (src) => {
+  const m = src && src.match(/\/shop\/products\/(\d+)\/images\/(\d+)\?v=([\w-]+)/);
+  const key = m && `${m[1]}-${m[2]}-${m[3]}`;
+  return key && BLACK_KEYS.has(key) ? `/shop-black/${key}.webp` : null;
+};
+
 // Product photo; without one, a quiet frame with the category mark and the product's name.
-function ProductImage({ src, alt, name, category }) {
+// With `cut`, the cut-out version is shown on the dark page; a photo without one keeps its own
+// background inside a light label.
+function ProductImage({ src, alt, name, category, cut }) {
   const [broken, setBroken] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const [plain, setPlain] = useState(false); // the black-background file failed: show the photo itself
+  const cutSrc = cut && !raw ? cutUrl(src) : null;
+  const rawSrc = (!plain && blackUrl(src)) || src;
+  const onRawError = () => (rawSrc !== src ? setPlain(true) : setBroken(true));
+  if (src && !broken && cut) {
+    return cutSrc
+      ? <img className="is-cut" src={cutSrc} alt={alt} loading="lazy" decoding="async" onError={() => setRaw(true)} />
+      : <img className="is-raw" src={rawSrc} alt={alt} loading="lazy" decoding="async" onError={onRawError} />;
+  }
   if (!src || broken) {
     const Icon = CATEGORY_ICONS[category] || Package;
     return (
@@ -118,7 +236,26 @@ function ProductImage({ src, alt, name, category }) {
       </span>
     );
   }
-  return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
+  return <img src={rawSrc} alt={alt} loading="lazy" decoding="async" onError={onRawError} />;
+}
+
+function BellIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
+function BarbellIcon() {
+  return (
+    <svg width="34" height="22" viewBox="0 0 40 24" aria-hidden="true">
+      <rect x="2" y="10.5" width="36" height="3" rx="1.5" fill="currentColor" />
+      <rect x="7" y="4" width="4" height="16" rx="1.2" fill="currentColor" />
+      <rect x="29" y="4" width="4" height="16" rx="1.2" fill="currentColor" />
+      <rect x="12" y="7" width="2.6" height="10" rx="1" fill="currentColor" />
+      <rect x="25.4" y="7" width="2.6" height="10" rx="1" fill="currentColor" />
+    </svg>
+  );
 }
 
 function Stepper({ value, onChange, min = 1, small }) {
@@ -142,25 +279,22 @@ function Price({ p, large }) {
   );
 }
 
-function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel }) {
+function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel, onNotify }) {
   const { t } = useTranslation();
   const pct = discount(p);
   return (
     <article className={`ps-card${p.in_stock ? '' : ' is-out'}`}>
       <div className="ps-card__media">
         <button className="ps-card__img" onClick={() => onOpen(p)} aria-label={`${t('shop.details', 'Détails')} : ${p.name}`}>
-          <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} />
+          <span className="rk-disc" aria-hidden="true" />
+          <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut />
         </button>
         {pct > 0 && <span className="ps-badge">-{pct}%</span>}
-        {!p.in_stock && <span className="ps-badge ps-badge--out">{t('shop.outOfStock', 'Rupture')}</span>}
+        {!p.in_stock && <span className="rk-stamp" aria-hidden="true">{t('shop.soldOut', 'Épuisé')}</span>}
+        {p.in_stock && p.low_stock && <span className="rk-low"><i />{t('shop.almostGone', 'Presque épuisé')}</span>}
         <button className={`ps-fav${fav ? ' is-on' : ''}`} onClick={() => onFav(p.id)} aria-pressed={fav} aria-label={fav ? t('shop.unfav', 'Retirer des favoris') : t('shop.fav', 'Ajouter aux favoris')}>
           <Heart size={18} />
         </button>
-        {p.in_stock && !qty && (
-          <button className="ps-quickadd" onClick={(e) => (hasVariants(p) ? onOpen(p) : onAdd(p, e.currentTarget))} aria-label={hasVariants(p) ? `${variantText(t, p, 'choose')} : ${p.name}` : `${t('shop.addToCart', 'Ajouter au panier')} : ${p.name}`}>
-            <Plus size={20} />
-          </button>
-        )}
       </div>
       <div className="ps-card__body">
         {p.category && <span className="ps-card__cat">{catLabel(p.category)}</span>}
@@ -168,7 +302,14 @@ function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel }) {
         {hasVariants(p) && <span className="ps-card__flavours">{variantText(t, p, 'count', { count: p.variants.length })}</span>}
         <div className="ps-card__foot">
           <Price p={p} />
-          {p.in_stock && p.low_stock && <span className="ps-low">{t('shop.lowStock', 'Dernières pièces')}</span>}
+          {!p.in_stock && onNotify && (
+            <button className="rk-bell" onClick={() => onNotify(p)} aria-label={`${t('shop.notifyMe', 'Me prévenir du retour')} : ${p.name}`}><BellIcon /></button>
+          )}
+          {p.in_stock && !qty && (
+            <button className="ps-quickadd rk-load" onClick={(e) => (hasVariants(p) ? onOpen(p) : onAdd(p, e.currentTarget))} aria-label={hasVariants(p) ? `${variantText(t, p, 'choose')} : ${p.name}` : `${t('shop.addToCart', 'Ajouter au panier')} : ${p.name}`}>
+              <Plus size={24} strokeWidth={2.75} />
+            </button>
+          )}
         </div>
         {/* Once in the cart, the card becomes its own quantity control (down to zero removes it). */}
         {p.in_stock && qty > 0 && !hasVariants(p) && <Stepper small value={qty} min={0} onChange={(v) => onQty(p.id, v)} />}
@@ -201,9 +342,20 @@ export default function Shop() {
   const [order, setOrder] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [storyAt, setStoryAt] = useState(null);
+  const [packs, setPacks] = useState([]);
+  const [promos, setPromos] = useState([]);
+  const [packSheet, setPackSheet] = useState(null);
+  const [alertFor, setAlertFor] = useState(null); // { product, variant }
   const [toast, setToast] = useState(null);
+  // The WhatsApp bubble steps aside while product cards, packs or filters pass under it (it
+  // would cover their "+" buttons); it comes back over the hero, the bento and the footer.
+  const [waAway, setWaAway] = useState(false);
   const toastTimer = useRef(null);
   const cartBtn = useRef(null);
+  const [muted, setMutedState] = useState(isMuted);
+  useEffect(() => onMuteChange(setMutedState), []);
+  usePlateImages();
   // The shop's title, sent by the server with /shop ("Compléments alimentaires… | ASAASpro").
   // Arriving on a product page, the server sent that product's title instead.
   const pageTitle = useRef(linkedProductId(window.location) == null ? document.title : `${SHOP_NAME} — ${t('shop.title', 'Boutique en ligne')}`);
@@ -214,9 +366,35 @@ export default function Shop() {
     .finally(() => setLoaded(true));
 
   useEffect(() => {
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      const rtl = document.querySelector('.shop.ps')?.dir === 'rtl';
+      const x = rtl ? 44 : window.innerWidth - 44;
+      const y = window.innerHeight - 44;
+      const busy = [y - 30, y, y + 30].some((yy) => document.elementsFromPoint(x, yy).some((el) => el.closest?.('.ps-card, .rk-pk, .ps-filters, .ps-mini, .rk-goal, .xm__tag, .xm__nav, .xm__hang')));
+      setWaAway(busy);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(look); };
+    look();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); if (frame) cancelAnimationFrame(frame); };
+  }, [products.length, packs.length]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setMenuOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  useEffect(() => {
     const saved = safeRead(LANG_KEY, 'fr');
     if (saved && saved !== i18n.language) i18n.changeLanguage(saved);
     getShopInfo().then(setInfo).catch(() => setLoadError(true));
+    getShopPacks().then(setPacks).catch(() => {});
+    getShopPromos().then(setPromos).catch(() => {});
     loadProducts();
     // Remember where the visitor came from (e.g. ?utm_source=instagram on the ad link).
     const src = new URLSearchParams(window.location.search).get('utm_source');
@@ -235,6 +413,9 @@ export default function Shop() {
 
   // A product's address (/shop/p/12-whey, or an old /shop?p=12) opens that product. The
   // address under it becomes /shop, so closing the product shows the shop.
+  // Coming back with a saved cart: a banner "Ta barre t'attend", once per visit.
+  const [welcome, setWelcome] = useState(false);
+  const welcomed = useRef(false);
   const deepLinked = useRef(false);
   useEffect(() => {
     if (deepLinked.current || !products.length) return;
@@ -247,14 +428,14 @@ export default function Shop() {
   }, [products]);
 
   // Scroll lock, and the phone's back button closes what is open instead of leaving the shop.
-  const overlayOpen = !!(detail || panel || menuOpen || searchOpen);
+  const overlayOpen = !!(detail || panel || menuOpen || searchOpen || storyAt !== null || packSheet || alertFor);
   useEffect(() => {
     if (!overlayOpen) return undefined;
     const root = document.documentElement;
     const prev = root.style.overflow;
     root.style.overflow = 'hidden';
     window.history.pushState({ shopOverlay: true }, '');
-    const onPop = () => { setDetail(null); setPanel(null); setMenuOpen(false); setSearchOpen(false); };
+    const onPop = () => { setDetail(null); setPanel(null); setMenuOpen(false); setSearchOpen(false); setStoryAt(null); setPackSheet(null); setAlertFor(null); };
     window.addEventListener('popstate', onPop);
     return () => {
       root.style.overflow = prev;
@@ -290,24 +471,34 @@ export default function Shop() {
     if (sort === 'featured') {
       sorted.sort(rank
         ? (a, b) => rank.get(a.id) - rank.get(b.id)
-        : (a, b) => (b.in_stock - a.in_stock) || (discount(b) > 0) - (discount(a) > 0));
+        : (a, b) => (b.in_stock - a.in_stock) || ((b.category === 'supplements') - (a.category === 'supplements')) || (discount(b) > 0) - (discount(a) > 0));
     }
     return sorted;
   }, [products, category, query, engine, onlyStock, onlyPromo, onlyFav, favs, sort]);
 
+  // Packs whose products all exist and are in stock, with their full price and pack price.
+  const shopPacks = useMemo(() => packs.map((pk) => {
+    const items = pk.product_ids.map((id) => byId[id]);
+    if (items.some((x) => !x || !x.in_stock)) return null;
+    const full = items.reduce((s, x) => s + unitPrice(x), 0);
+    return { ...pk, items, full, price: full - Math.round((full * Math.min(pk.discount_pct, 50)) / 100) };
+  }).filter(Boolean), [packs, byId]);
   const onSale = useMemo(() => products.filter((p) => p.in_stock && discount(p) > 0).sort((a, b) => discount(b) - discount(a)), [products]);
-  const bestPct = onSale.length ? discount(onSale[0]) : 0;
-  const hero = useMemo(() => onSale.find((p) => p.image_url) || products.find((p) => p.image_url && p.in_stock) || onSale[0] || products[0], [onSale, products]);
-  // Hero product: an in-stock product with a real photo, biggest discount first (old seed paths /assets/... have no file).
-  // Supplements are the shop's main line, so accessories and clothing only show there when no supplement qualifies.
-  const showcase = useMemo(() => {
-    const ready = products
-      .filter((p) => p.in_stock && p.image_url && !p.image_url.startsWith('/assets/'))
-      .sort((a, b) => discount(b) - discount(a));
-    const supplements = ready.filter((p) => p.category === 'supplements');
-    return (supplements.length ? supplements : ready).slice(0, 1);
-  }, [products]);
+  // Christmas: the season's tracksuits get their own space until the offer ends (see XmasRack).
+  const xmasItems = useMemo(() => (xmasOn() ? products.filter(isXmasItem) : []), [products]);
   const recentProducts = useMemo(() => recent.map((id) => byId[id]).filter(Boolean), [recent, byId]);
+  // Products the hero plate turns through: in stock, with a photo, supplements first, promos first.
+  const heroList = useMemo(() => {
+    const ready = products.filter((p) => p.in_stock && p.image_url && !p.image_url.startsWith('/assets/'));
+    const sup = ready.filter((p) => p.category === 'supplements');
+    return (sup.length >= 3 ? sup : ready).sort((a, b) => (discount(b) - discount(a)) || (unitPrice(b) - unitPrice(a))).slice(0, 4);
+  }, [products]);
+  // Shortcuts by goal that really find products (proteins, mass gain, creatine, pre-workout).
+  const goals = useMemo(() => (products.length ? ['mass', 'proteins', 'creatine', 'preworkout', 'vitamins']
+    .map((k) => SEARCH_GOALS.find((g) => g[0] === k))
+    .map((g) => ({ key: g[0], label: g[1], q: g[2], items: engine.search(g[2]).map((r) => r.p).filter((p) => p.image_url) }))
+    .filter((g) => g.items.length)
+    .slice(0, 4) : []), [products, engine]);
 
   const lines = useMemo(() => Object.entries(cart)
     .map(([key, qty]) => {
@@ -321,6 +512,17 @@ export default function Shop() {
     })
     .filter((l) => l.product && l.qty > 0), [cart, byId, photos]);
   const count = lines.reduce((s, l) => s + l.qty, 0);
+  const deal = useMemo(() => packDiscount(packs, lines), [packs, lines]);
+  useEffect(() => {
+    if (welcomed.current || !products.length) return undefined;
+    welcomed.current = true;
+    let seen = false; try { seen = sessionStorage.getItem('asaas_shop_welcomed') === '1'; } catch { /* private mode */ }
+    if (!lines.length || seen) return undefined;
+    try { sessionStorage.setItem('asaas_shop_welcomed', '1'); } catch { /* private mode */ }
+    const show = setTimeout(() => { setWelcome(true); clank(0.4); }, 2600);
+    const hide = setTimeout(() => setWelcome(false), 11000);
+    return () => { clearTimeout(show); clearTimeout(hide); };
+  }, [products.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const subtotal = lines.reduce((s, l) => s + unitPrice(l.product) * l.qty, 0);
 
   const setQty = (id, qty) => setCart((c) => {
@@ -335,26 +537,37 @@ export default function Shop() {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   };
 
-  // The product flies to the cart.
+  // The product itself flies to the barbell in the header, which jumps; clank and chalk on arrival.
   const fly = (from) => {
     const target = cartBtn.current;
-    if (!from || !target || reducedMotion()) return;
-    const a = from.getBoundingClientRect();
+    const land = () => {
+      clank(1);
+      if (!target) return;
+      puffAt(target, 20, 0.9, true);
+      target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3) rotate(-8deg)' }, { transform: 'scale(.92) rotate(4deg)' }, { transform: 'scale(1)' }], { duration: 480, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    };
+    if (!from || !target || reducedMotion()) { land(); return; }
+    const pic = from.tagName === 'IMG' ? from : from.closest('.ps-card, .rk-hero, .ps-res, .ps-detail')?.querySelector('img');
+    const a = (pic || from).getBoundingClientRect();
     const b = target.getBoundingClientRect();
-    const dot = document.createElement('span');
-    dot.className = 'ps-flydot';
-    Object.assign(dot.style, { left: `${a.left + a.width / 2 - 12}px`, top: `${a.top + a.height / 2 - 12}px` });
-    document.body.appendChild(dot);
+    let el;
+    if (pic) {
+      el = pic.cloneNode(); el.className = 'rk-flyer'; el.removeAttribute('loading');
+      const w = Math.min(a.width, 120);
+      Object.assign(el.style, { left: `${a.left + (a.width - w) / 2}px`, top: `${a.top + (a.height - w * (a.height / a.width || 1)) / 2}px`, width: `${w}px` });
+    } else {
+      el = document.createElement('span'); el.className = 'ps-flydot';
+      Object.assign(el.style, { left: `${a.left + a.width / 2 - 12}px`, top: `${a.top + a.height / 2 - 12}px` });
+    }
+    document.body.appendChild(el);
+    whoosh();
     const dx = b.left + b.width / 2 - (a.left + a.width / 2);
     const dy = b.top + b.height / 2 - (a.top + a.height / 2);
-    dot.animate([
-      { transform: 'translate(0,0) scale(1)', opacity: 1 },
-      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) scale(0.9)`, opacity: 1, offset: 0.55 },
-      { transform: `translate(${dx}px, ${dy}px) scale(0.4)`, opacity: 0.2 },
-    ], { duration: 650, easing: 'cubic-bezier(0.22, 0.9, 0.24, 1)' }).onfinish = () => {
-      dot.remove();
-      target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
-    };
+    el.animate([
+      { transform: 'translate(0,0) scale(1) rotate(0)', opacity: 1 },
+      { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 140}px) scale(.7) rotate(-25deg)`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${dx}px, ${dy}px) scale(.12) rotate(-60deg)`, opacity: 0.6 },
+    ], { duration: 820, easing: 'cubic-bezier(.5,0,.6,1)' }).onfinish = () => { el.remove(); land(); };
   };
 
   const add = (p, qty = 1, from, variant) => {
@@ -363,6 +576,15 @@ export default function Shop() {
     fly(from);
     navigator.vibrate?.(12);
     showToast('added', p);
+  };
+  // A pack goes in as its products; with flavours or sizes to pick, a small sheet asks first.
+  const addPack = (pk, from) => {
+    if (pk.items.some(hasVariants)) { setPackSheet(pk); return; }
+    setCart((c) => { const next = { ...c }; pk.items.forEach((x) => { const k = cartKey(x.id); next[k] = Math.min((next[k] || 0) + 1, 20); }); return next; });
+    const imgs = [...(from?.closest('.rk-pk')?.querySelectorAll('img') || [])];
+    if (imgs.length) imgs.forEach((im, i) => setTimeout(() => fly(im), i * 160)); else fly(from);
+    navigator.vibrate?.([15, 25, 15]);
+    showToast('added', { name: pk.name });
   };
   const rememberSearch = (q) => {
     const v = q.trim();
@@ -396,6 +618,33 @@ export default function Shop() {
     setSearchOpen(false);
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' }), 60);
   };
+  // Stories: promotions, then the goals, then delivery and payment.
+  const storyGroups = (() => {
+    if (!products.length) return [];
+    const cover = (p) => <ProductImage src={p.image_url} alt="" name="" category={p.category} cut />;
+    const list = [];
+    if (promos.length) {
+      list.push({
+        key: `owner-${promos.map((x) => x.id).join('-')}`, label: t('shop.storyPromos', 'Promos'), items: promos, kind: 'promo', promo: true,
+        cover: <span className="rk-st__pct">%</span>, limeOf: (x) => x.bg !== 'dark',
+      });
+    }
+    const sale = onSale.filter((p) => p.image_url).slice(0, 6);
+    if (sale.length) list.push({ key: 'promos', label: t('shop.navPromos', 'Promotions'), items: sale, cover: <span className="rk-st__pct">%</span>, promo: true, lime: true });
+    goals.forEach((g) => list.push({ key: g.key, label: t(`shop.goal.${g.key}`, g.label), items: g.items.slice(0, 5), cover: cover(g.items[0]) }));
+    if (info) {
+      list.push({
+        key: 'delivery', label: t('shop.storyDelivery', 'Livraison'), info: [
+          [Truck, t('shop.stLocal', '{{city}} · 24 h', { city }), t('shop.stLocalSub', 'Livraison {{fee}}', { fee: fmt(info.fee_local) })],
+          [Truck, t('shop.stOther', 'Maroc · 2 à 3 jours'), t('shop.stLocalSub', 'Livraison {{fee}}', { fee: fmt(info.fee_other) })],
+          [Store, t('shop.factPickup', 'Retrait gratuit à la salle'), t('shop.stPickupSub', 'À Boukhalef, {{city}}', { city })],
+          freeFrom ? [Gift, t('shop.freeFrom', 'Livraison offerte dès {{amount}}', { amount: fmt(freeFrom) }), t('shop.btCashSub', 'Tu paies à la livraison, sans compte.')] : [Wallet, t('shop.factCod', 'Paiement à la livraison'), t('shop.btCashSub', 'Tu paies à la livraison, sans compte.')],
+        ],
+        action: <div className="rk-story__acts"><button className="ps-btn rk-btn" onClick={() => { setStoryAt(null); goTo('catalogue'); }}>{t('shop.shopNow', 'Découvrir la boutique')}</button></div>,
+      });
+    }
+    return list;
+  })();
   const openCategory = (c) => { setCategory(c); setOnlyFav(false); goTo('catalogue'); };
   const showFavs = () => { setCategory('all'); setOnlyFav(true); goTo('catalogue'); };
   const resetFilters = () => { setCategory('all'); setQuery(''); setOnlyStock(false); setOnlyPromo(false); setOnlyFav(false); setSort('featured'); };
@@ -407,7 +656,7 @@ export default function Shop() {
   };
 
   const cardProps = (p) => ({
-    p, qty: cart[cartKey(p.id)], fav: favs.includes(p.id), onFav: toggleFav, onOpen: openProduct,
+    p, qty: cart[cartKey(p.id)], fav: favs.includes(p.id), onFav: toggleFav, onOpen: openProduct, onNotify: (prod) => setAlertFor({ product: prod, variant: null }),
     onAdd: (prod, el) => add(prod, 1, el), onQty: (id, v) => setQty(cartKey(id), v), catLabel,
   });
 
@@ -421,92 +670,118 @@ export default function Shop() {
 
   return (
     <div className="shop ps" dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'fr'}>
-      <p className="ps-note-bar">
-        <Truck size={15} /> {freeFrom
-          ? t('shop.barFree', 'Livraison offerte dès {{amount}} · Paiement à la livraison partout au Maroc', { amount: fmt(freeFrom) })
-          : t('shop.barLine', 'Paiement à la livraison partout au Maroc · Retrait gratuit à la salle à {{city}}', { city })}
-      </p>
-
       <header className="ps-header">
         <div className="ps-header__row">
           <button className="ps-logo" onClick={() => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })} aria-label={SHOP_NAME}>
             <img src={info?.logo_base64 || '/logo_asaas.jpg'} alt="" />
-            <span>{SHOP_NAME}</span>
+            <span>ASAAS<em>pro</em></span>
           </button>
           <nav className="ps-nav" aria-label={t('shop.menu', 'Menu')}>
             {navLinks.map(([id, label]) => <button key={id} onClick={() => goTo(id)}>{label}</button>)}
           </nav>
           <div className="ps-actions">
-            <button className="ps-searchbtn" onClick={() => setSearchOpen(true)}>
-              <Search size={18} /><span>{t('shop.searchPh', 'Rechercher un produit')}</span>
+            <button className="ps-iconbtn" onClick={() => { setMuted(!muted); if (muted) setTimeout(() => clank(0.6), 30); showToast(muted ? 'soundOn' : 'soundOff'); }} aria-pressed={!muted} aria-label={muted ? t('shop.soundOn', 'Activer le son') : t('shop.soundOff', 'Couper le son')}>
+              {muted ? <VolumeX size={21} /> : <Volume2 size={21} />}
+            </button>
+            <button className="ps-searchbtn" onClick={() => setSearchOpen(true)} aria-label={t('shop.searchPh', 'Rechercher un produit')}>
+              <Search size={20} /><span>{t('shop.searchPh', 'Rechercher un produit')}</span>
             </button>
             <button className="ps-lang ps-hide-sm" onClick={switchLang} aria-label={isAr ? 'Français' : 'العربية'}>{isAr ? 'FR' : 'ع'}</button>
             <button className="ps-iconbtn ps-hide-sm" onClick={showFavs} aria-label={`${t('shop.favorites', 'Favoris')} (${favs.length})`}>
               <Heart size={21} />{favs.length > 0 && <span className="ps-count">{favs.length}</span>}
             </button>
             <button ref={cartBtn} className="ps-iconbtn ps-cartbtn" onClick={() => setPanel('cart')} aria-label={`${t('shop.cart', 'Panier')} (${count})`}>
-              <ShoppingBag size={21} />{count > 0 && <span className="ps-count ps-count--lime">{count}</span>}
+              <BarbellIcon />{count > 0 && <span className="ps-count ps-count--lime">{count}</span>}
             </button>
             <button className="ps-iconbtn ps-menubtn" onClick={() => setMenuOpen(true)} aria-label={t('shop.menu', 'Menu')}><Menu size={22} /></button>
           </div>
         </div>
       </header>
 
+      <div className={`rk-wb${welcome && !overlayOpen ? ' is-on' : ''}`} role="status" aria-hidden={!welcome}>
+        <span className="rk-wb__imgs" aria-hidden="true">{lines.slice(0, 2).map((l) => <ProductImage key={l.key} src={l.photo} alt="" name="" category={l.product.category} cut />)}</span>
+        <div><b>{t('shop.wbTitle', 'Ta barre t’attend')}</b><span>{t('shop.nResults', '{{count}} produit(s)', { count })} · {fmt(subtotal)}</span></div>
+        <button className="ps-btn rk-btn rk-wb__go" tabIndex={welcome ? 0 : -1} onClick={() => { setWelcome(false); setPanel('cart'); }}>{t('shop.wbGo', 'Reprendre')}</button>
+        <button className="ps-iconbtn rk-wb__x" tabIndex={welcome ? 0 : -1} onClick={() => setWelcome(false)} aria-label={t('shop.close', 'Fermer')}><X size={18} /></button>
+      </div>
+
       <main>
-        <section className="ps-hero">
-          <div className="ps-hero__copy">
-            <h1>{t('shop.heroTitle', 'La nutrition sportive choisie par nos coachs.')}</h1>
-            <p>{t('shop.heroSub', 'La boutique de la salle {{name}} à {{city}}. Commandez en deux minutes, sans compte, et payez à la livraison.', { name: gymName, city })}</p>
-            <div className="ps-hero__ctas">
-              <button className="ps-btn ps-btn--dark" onClick={() => goTo('catalogue')}>{t('shop.shopNow', 'Découvrir la boutique')} <ArrowRight size={17} className="flip-rtl" /></button>
-              {onSale.length > 0 && <button className="ps-btn ps-btn--line" onClick={() => goTo('promos')}>{t('shop.seePromos', 'Voir les promotions')}</button>}
-            </div>
-            <ul className="ps-hero__facts">
-              {freeFrom && <li className="is-hl"><Gift size={18} /> {t('shop.freeFrom', 'Livraison offerte dès {{amount}}', { amount: fmt(freeFrom) })}</li>}
-              <li><Wallet size={18} /> {t('shop.factCod', 'Paiement à la livraison')}</li>
-              <li><Truck size={18} /> {info ? t('shop.factDelivery', '{{city}} {{local}} · Maroc {{other}}', { city, local: fmt(info.fee_local), other: fmt(info.fee_other) }) : t('shop.perkDelivery', 'Livraison partout au Maroc')}</li>
-              <li><Store size={18} /> {t('shop.factPickup', 'Retrait gratuit à la salle')}</li>
-            </ul>
+        <StoryBubbles groups={storyGroups} onOpen={(i) => { setStoryAt(i); whoosh(); }} />
+        <RackHero
+          items={heroList} gymName={gymName} city={city} wa={wa}
+          onOpen={openProduct}
+          onAdd={(p, el) => (hasVariants(p) ? openProduct(p) : add(p, 1, el))}
+          onShop={() => goTo('catalogue')}
+        />
+
+        <div className="rk-tickers" aria-hidden="true">
+          <div className="rk-ticker is-b"><div>{Array.from({ length: 2 }, (_, k) => <span key={k}>{[SHOP_NAME, 'ASAAS Club', city, 'Boukhalef', SHOP_NAME, 'ASAAS Club', city, 'Boukhalef'].map((w, i) => <b key={i}>{w}<i /></b>)}</span>)}</div></div>
+          <div className="rk-ticker is-a"><div>{Array.from({ length: 2 }, (_, k) => <span key={k}>{[
+            info ? t('shop.tkLocal', 'Livraison {{city}} 24 h', { city }) : null,
+            t('shop.factCod', 'Paiement à la livraison'),
+            t('shop.factPickup', 'Retrait gratuit à la salle'),
+            freeFrom ? t('shop.freeFrom', 'Livraison offerte dès {{amount}}', { amount: fmt(freeFrom) }) : null,
+            t('shop.tkCoach', 'Choisi par les coachs'),
+          ].filter(Boolean).concat(['']).slice(0, -1).flatMap((w, i) => [<b key={i}>{w}<i /></b>])}</span>)}</div></div>
+        </div>
+
+        {xmasItems.length > 0 && (
+          <XmasRack items={xmasItems} cutUrl={cutUrl} onOpen={openProduct} onAdd={(p, v, el) => add(p, 1, el, v)} />
+        )}
+
+        <section className="rk-bento" aria-label={t('shop.infoTitle', 'Livraison et paiement')}>
+          <div className="rk-bt is-wide">
+            <b><bdi>24 h <em>{city}</em></bdi></b>
+            <span>{info ? t('shop.btLocal', 'Livré chez toi en 24 h à {{city}} pour {{local}}. Ailleurs au Maroc : 2 à 3 jours, {{other}}.', { city, local: fmt(info.fee_local), other: fmt(info.fee_other) }) : ''}</span>
+            <div className="rk-route" aria-hidden="true"><i className="a" /><i className="z" /><span className="tr"><Truck size={28} /></span><small className="l">ASAAS Club</small><small className="r">{t('shop.atYours', 'Chez toi')}</small></div>
           </div>
-          {(showcase.length > 0 || hero) && (
-            <HeroProducts items={showcase.length ? showcase : [hero]} onOpen={openProduct} />
+          <div className="rk-bt"><span className="rk-cash" aria-hidden="true"><i /></span><b>{t('shop.btCash', 'Cash')}</b><span>{t('shop.btCashSub', 'Tu paies à la livraison, sans compte.')}</span></div>
+          <div className="rk-bt"><span className="rk-pin" aria-hidden="true"><MapPin size={28} /></span><b><bdi>0 DH</bdi></b><span>{t('shop.btPickup', 'Retrait gratuit à la salle, Boukhalef.')}</span></div>
+          {freeFrom && (
+            <div className="rk-bt is-wide">
+              <b>{t('shop.btFreeA', 'Offerte')} <em>{t('shop.btFreeB', 'dès {{amount}}', { amount: fmt(freeFrom) })}</em></b>
+              <span>{t('shop.btFreeSub', 'Charge ta barre jusqu’à {{amount}} : la livraison devient gratuite.', { amount: fmt(freeFrom) })}</span>
+              <div className="rk-segs" aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ animationDelay: `${i * 0.12}s` }} />)}</div>
+            </div>
           )}
         </section>
 
-        {bestPct > 0 && (
-          <section className="ps-promo" aria-label={t('shop.navPromos', 'Promotions')}>
-            <p className="ps-promo__pct">-{bestPct}%</p>
-            <div className="ps-promo__text">
-              <h2>{t('shop.promoTitle', 'Jusqu’à -{{pct}}% en ce moment', { pct: bestPct })}</h2>
-              <p>{t('shop.promoSub', '{{count}} produits à prix réduit, tant qu’il y a du stock.', { count: onSale.length })}</p>
+        {goals.length > 0 && (
+          <section id="categories" className="rk-goals">
+            <h2>{t('shop.goalTitleA', 'Ton objectif')}<br /><span>{t('shop.goalTitleB', 'du moment ?')}</span></h2>
+            <div className="rk-goals__grid">
+              {goals.map((g) => (
+                <button key={g.key} className="rk-goal" onClick={() => { rememberSearch(g.q); setQuery(g.q); setCategory('all'); setOnlyFav(false); goTo('catalogue'); whoosh(); }}>
+                  <i aria-hidden="true" />
+                  <ProductImage src={g.items[0].image_url} alt="" name="" category={g.items[0].category} cut />
+                  <b>{t(`shop.goal.${g.key}`, g.label)}</b>
+                  <span>{g.items.length > 1 ? t('shop.nProducts', '{{count}} produits', { count: g.items.length }) : t('shop.oneProduct', '1 produit')}</span>
+                  <span className="rk-goal__go" aria-hidden="true"><ArrowRight size={16} className="flip-rtl" /></span>
+                </button>
+              ))}
             </div>
-            <button className="ps-btn ps-btn--dark" onClick={() => goTo('promos')}>{t('shop.seePromos', 'Voir les promotions')} <ArrowRight size={17} className="flip-rtl" /></button>
           </section>
         )}
 
-        <section id="categories" className="ps-section">
-          <div className="ps-section__head"><h2>{t('shop.catTitle', 'Acheter par catégorie')}</h2></div>
-          <div className="ps-cats">
-            {categories.map((c) => {
-              const Icon = CATEGORY_ICONS[c] || Package;
-              const n = products.filter((p) => p.category === c).length;
-              return (
-                <button key={c} className="ps-cat" onClick={() => openCategory(c)}>
-                  <span className="ps-cat__icon"><Icon size={26} strokeWidth={1.6} /></span>
-                  <span className="ps-cat__name">{catLabel(c)}</span>
-                  <span className="ps-cat__count">{t('shop.nProducts', '{{count}} produits', { count: n })}</span>
-                  <ArrowRight size={18} className="ps-cat__go flip-rtl" />
-                </button>
-              );
-            })}
-            <button className="ps-cat ps-cat--all" onClick={() => openCategory('all')}>
-              <span className="ps-cat__icon"><LayoutGrid size={26} strokeWidth={1.6} /></span>
-              <span className="ps-cat__name">{t('shop.allProducts', 'Tous les produits')}</span>
-              <span className="ps-cat__count">{t('shop.nProducts', '{{count}} produits', { count: products.length })}</span>
-              <ArrowRight size={18} className="ps-cat__go flip-rtl" />
-            </button>
-          </div>
-        </section>
+        {shopPacks.length > 0 && (
+          <section id="packs" className="rk-packs">
+            <h2>{t('shop.packsA', 'Les packs')}<br /><span>{t('shop.packsB', 'prêts à charger')}</span></h2>
+            <div className="rk-packs__row">
+              {shopPacks.map((pk) => (
+                <article key={pk.id} className="rk-pk">
+                  <span className="rk-pk__save">−{fmt(pk.full - pk.price)}</span>
+                  <div className="rk-pk__vis" aria-hidden="true">{pk.items.slice(0, 3).map((x) => <ProductImage key={x.id} src={x.image_url} alt="" name="" category={x.category} cut />)}</div>
+                  <h3>{pk.name}</h3>
+                  <p className="rk-pk__inc">{pk.items.map((x) => x.name).join(' · ')}</p>
+                  <div className="rk-pk__row">
+                    <div><s>{fmt(pk.full)}</s><b>{fmt(pk.price)}</b></div>
+                    <button className="ps-btn rk-btn" onClick={(e) => addPack(pk, e.currentTarget)}><Plus size={18} strokeWidth={2.75} /> {pk.items.some(hasVariants) ? t('shop.chooseLoad', 'Choisir') : t('shop.load', 'Charger')}</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {onSale.length > 0 && (
           <section id="promos" className="ps-section">
@@ -579,15 +854,6 @@ export default function Shop() {
           </section>
         )}
 
-        <section className="ps-section">
-          <div className="ps-benefits">
-            <div><Wallet size={26} strokeWidth={1.6} /><strong>{t('shop.b1', 'Paiement à la livraison')}</strong><span>{t('shop.b1Sub', 'Vous payez en espèces à la réception. Aucun paiement en ligne.')}</span></div>
-            <div><Truck size={26} strokeWidth={1.6} /><strong>{t('shop.b2', 'Livraison partout au Maroc')}</strong><span>{info ? t('shop.b2Sub', '{{city}} : {{local}}. Autres villes : {{other}}.', { city, local: fmt(info.fee_local), other: fmt(info.fee_other) }) : ''}</span></div>
-            <div><Store size={26} strokeWidth={1.6} /><strong>{t('shop.b3', 'Retrait gratuit')}</strong><span>{t('shop.b3Sub', 'Commandez en ligne, récupérez à l’accueil de la salle à {{city}}.', { city })}</span></div>
-            <div><MessageCircle size={26} strokeWidth={1.6} /><strong>{t('shop.b4', 'Conseil des coachs')}</strong><span>{t('shop.b4Sub', 'Une question sur un produit ? Écrivez-nous sur WhatsApp.')}</span></div>
-          </div>
-        </section>
-
         <section id="about" className="ps-section ps-about">
           <div className="ps-about__copy">
             <h2>{t('shop.aboutTitle', 'Une vraie salle derrière la boutique.')}</h2>
@@ -631,7 +897,7 @@ export default function Shop() {
       </footer>
 
       {wa && !overlayOpen && (
-        <a className={`ps-wafab${toast ? ' is-raised' : ''}`} href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={26} /></a>
+        <a className={`ps-wafab${toast ? ' is-raised' : ''}${waAway && !toast ? ' is-away' : ''}`} tabIndex={waAway && !toast ? -1 : 0} href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={26} /></a>
       )}
       {/* The cart drawer already shows what was added. */}
       {toast && !panel && (
@@ -641,7 +907,9 @@ export default function Shop() {
               <span><Check size={18} /> {t('shop.addedToCart', 'Ajouté au panier')}</span>
               <button onClick={() => { setToast(null); setPanel('cart'); }}>{t('shop.viewCart', 'Voir le panier')}</button>
             </>
-          ) : <span><Check size={18} /> {t('shop.linkCopied', 'Lien copié')}</span>}
+          ) : toast.kind === 'soundOn' || toast.kind === 'soundOff'
+            ? <span>{toast.kind === 'soundOn' ? <Volume2 size={18} /> : <VolumeX size={18} />} {toast.kind === 'soundOn' ? t('shop.soundIsOn', 'Son activé') : t('shop.soundIsOff', 'Son coupé')}</span>
+            : <span><Check size={18} /> {t('shop.linkCopied', 'Lien copié')}</span>}
         </div>
       )}
 
@@ -673,6 +941,58 @@ export default function Shop() {
         </div>
       )}
 
+      {storyAt !== null && storyGroups[storyAt] && (
+        <StoryViewer
+          groups={storyGroups} start={storyAt} logo={info?.logo_base64 || '/logo_asaas.jpg'} account="asaas_pro"
+          onClose={() => setStoryAt(null)}
+          renderSlide={(p, g) => (g.kind === 'promo' ? (() => {
+            const linked = p.product_id ? byId[p.product_id] : null;
+            return (
+              <>
+                <div className="rk-story__glow" />
+                {linked && <span className="rk-story__disc" aria-hidden="true" />}
+                {linked && <div className="rk-story__pic"><ProductImage src={linked.image_url} alt={linked.name} name={linked.name} category={linked.category} cut /></div>}
+                <div className="rk-story__tag">{t('shop.storyPromo', 'Promo')}</div>
+                <h3 className="rk-story__name rk-story__name--big">{p.title}</h3>
+                {p.text && <p className="rk-story__text">{p.text}</p>}
+                {p.ends_on && <p className="rk-story__until">{t('shop.until', 'Jusqu’au {{day}}', { day: shopDate(p.ends_on, { day: 'numeric', month: 'long' }) })}</p>}
+                <div className="rk-story__acts">
+                  {linked && linked.in_stock
+                    ? <button className="ps-btn rk-btn" onClick={(e) => (hasVariants(linked) ? (setStoryAt(null), openProduct(linked)) : add(linked, 1, e.currentTarget))}><Plus size={18} strokeWidth={2.75} /> {fmt(unitPrice(linked))}</button>
+                    : <button className="ps-btn rk-btn" onClick={() => { setStoryAt(null); goTo('catalogue'); }}>{t('shop.shopNow', 'Découvrir la boutique')}</button>}
+                  {linked && <button className="ps-btn ps-btn--line" onClick={() => { setStoryAt(null); openProduct(linked); }}>{t('shop.view', 'Voir')}</button>}
+                </div>
+              </>
+            );
+          })() : (
+            <>
+              <div className="rk-story__glow" />
+              <span className="rk-story__disc" aria-hidden="true" />
+              <div className="rk-story__pic"><ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut /></div>
+              <div className="rk-story__tag">{g.label}{discount(p) > 0 && <em> −{discount(p)}%</em>}</div>
+              <h3 className="rk-story__name">{p.name}</h3>
+              <div className="rk-story__price">{discount(p) > 0 && <s>{fmt(p.price)}</s>}<b>{fmt(unitPrice(p))}</b></div>
+              <div className="rk-story__acts">
+                {p.in_stock && <button className="ps-btn rk-btn" onClick={(e) => (hasVariants(p) ? (setStoryAt(null), openProduct(p)) : add(p, 1, e.currentTarget))}><Plus size={18} strokeWidth={2.75} /> {hasVariants(p) ? t('shop.chooseLoad', 'Choisir') : t('shop.load', 'Charger')}</button>}
+                <button className="ps-btn ps-btn--line" onClick={() => { setStoryAt(null); openProduct(p); }}>{t('shop.view', 'Voir')}</button>
+              </div>
+            </>
+          ))}
+        />
+      )}
+
+      {packSheet && (
+        <PackSheet pk={packSheet} onClose={() => setPackSheet(null)}
+          onLoad={(choices) => {
+            setCart((c) => { const next = { ...c }; choices.forEach(({ product, variant }) => { const k = cartKey(product.id, variant?.id); next[k] = Math.min((next[k] || 0) + 1, 20); }); return next; });
+            setPackSheet(null); fly(null); navigator.vibrate?.([15, 25, 15]); showToast('added', { name: packSheet.name });
+          }} />
+      )}
+      {alertFor && (
+        <AlertSheet {...alertFor} similar={products.filter((x) => x.category === alertFor.product.category && x.in_stock && x.id !== alertFor.product.id).slice(0, 3)}
+          onClose={() => setAlertFor(null)} onOpen={(x) => { setAlertFor(null); openProduct(x); }} />
+      )}
+
       {searchOpen && (
         <SearchOverlay
           engine={engine} products={products} catLabel={catLabel} categories={categories} onSale={onSale}
@@ -693,6 +1013,7 @@ export default function Shop() {
           onOpen={openProduct}
           onClose={() => setDetail(null)}
           onAdd={(p, qty, variant) => { add(p, qty, null, variant); setDetail(null); }}
+          onNotify={(prod, variant) => setAlertFor({ product: prod, variant })}
         />
       )}
 
@@ -701,7 +1022,7 @@ export default function Shop() {
           <aside className="ps-drawer" role="dialog" aria-modal="true" aria-label={t('shop.cart', 'Panier')}>
             {panel === 'cart' && (
               <CartPanel
-                lines={lines} count={count} subtotal={subtotal} info={info} freeFrom={freeFrom} products={products} wa={wa} waText={cartWaText} setQty={setQty}
+                lines={lines} count={count} subtotal={subtotal} deal={deal} info={info} freeFrom={freeFrom} products={products} wa={wa} waText={cartWaText} setQty={setQty}
                 onUpsellAdd={(p) => { setQty(cartKey(p.id), (cart[cartKey(p.id)] || 0) + 1); navigator.vibrate?.(12); }}
                 onOpen={(p) => { setPanel(null); openProduct(p); }}
                 onClose={() => setPanel(null)} onCheckout={() => setPanel('checkout')}
@@ -709,7 +1030,7 @@ export default function Shop() {
             )}
             {panel === 'checkout' && (
               <CheckoutPanel
-                lines={lines} subtotal={subtotal} info={info} freeFrom={freeFrom}
+                lines={lines} subtotal={subtotal} deal={deal} info={info} freeFrom={freeFrom}
                 onBack={() => setPanel('cart')}
                 onDone={(o, phone) => { safeWrite(LAST_ORDER_KEY, { reference: o.reference, phone }); setOrder(o); setCart({}); setPanel('done'); loadProducts(); }}
                 onStockChanged={loadProducts}
@@ -806,6 +1127,196 @@ function HeroProducts({ items, onOpen }) {
   return (
     <div className={`ps-hero__products is-${items.length}`} aria-label={t('shop.featured', 'Produits à la une')}>
       {placed.map((p) => <HeroProduct key={p.id} p={p} lead={p === items[0]} solo={items.length === 1} onOpen={onOpen} />)}
+    </div>
+  );
+}
+
+// Hero: "Charge ta barre." and a real lime plate. Turning the plate (drag, swipe, tap, arrows)
+// changes the product standing in front of it; it also turns on its own every 8 seconds.
+function RackHero({ items, gymName, city, wa, onOpen, onAdd, onShop }) {
+  const { t } = useTranslation();
+  const [idx, setIdx] = useState(0);
+  const [ready, setReady] = useState(false);
+  const state = useRef({ spin: 0, tx: 0, ty: 0 });
+  const dial = useRef(null);
+  const prodRef = useRef(null);
+  const drag = useRef(null);
+  const vel = useRef(0);
+  const lastAuto = useRef(0);
+  const p = items.length ? items[idx % items.length] : null;
+  const go = useCallback((d) => {
+    if (items.length < 2) return;
+    lastAuto.current = performance.now();
+    vel.current = 12 * Math.sign(d || 1);
+    setIdx((i) => (i + d + items.length) % items.length);
+    whoosh();
+  }, [items.length]);
+  useEffect(() => { lastAuto.current = performance.now() + 2500; const id = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(id); }, []);
+  // Spin: drag velocity, a slow idle turn and the page scroll.
+  useEffect(() => {
+    let raf;
+    const still = reducedMotion();
+    const tick = (now) => {
+      if (!drag.current) { vel.current *= 0.95; state.current.spin += (still ? 0 : 0.06) + vel.current; }
+      if (!still && items.length > 1 && now - lastAuto.current > 8000 && window.scrollY < 300 && !document.documentElement.style.overflow) go(1);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [go, items.length]);
+  // The product lands with a clank and some chalk.
+  useEffect(() => {
+    if (!p) return undefined;
+    const id = setTimeout(() => { clank(0.8); if (prodRef.current) { const r = prodRef.current.getBoundingClientRect(); puff(r.left + r.width / 2, r.bottom - 6, 40, 1.4); } }, 560);
+    return () => clearTimeout(id);
+  }, [p?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const angle = (e) => { const r = dial.current.getBoundingClientRect(); return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI; };
+  const onDown = (e) => { drag.current = { a: angle(e), moved: 0, last: 0 }; dial.current.setPointerCapture(e.pointerId); };
+  const onMove = (e) => {
+    if (drag.current) {
+      let d = angle(e) - drag.current.a; if (d > 180) d -= 360; if (d < -180) d += 360;
+      drag.current.a = angle(e); state.current.spin += d; drag.current.last = d; drag.current.moved += Math.abs(d);
+    }
+    if (e.pointerType === 'mouse') {
+      const r = e.currentTarget.getBoundingClientRect();
+      state.current.tx = (e.clientX - (r.left + r.width / 2)) / r.width;
+      state.current.ty = (e.clientY - (r.top + r.height / 2)) / r.height;
+    }
+  };
+  const onUp = () => {
+    const d = drag.current; drag.current = null; if (!d) return;
+    if (d.moved < 6) go(1); else if (d.moved > 40) go(d.last >= 0 ? 1 : -1);
+  };
+  const pct = p ? discount(p) : 0;
+  return (
+    <section className={`rk-hero${ready ? ' is-ready' : ''}`} onPointerMove={onMove}>
+      <span className="rk-hero__spot" aria-hidden="true" />
+      <h1>{[t('shop.h1a', 'Charge'), t('shop.h1b', 'ta'), t('shop.h1c', 'barre.')].map((w, i, all) => (w ? <span key={i} className={`w${i === all.length - 1 ? ' is-lime' : ''}`}><span>{w}</span></span> : null))}</h1>
+      <p className="rk-hero__lead">{t('shop.heroLead', 'Les compléments choisis par les coachs de {{name}}, {{city}}. Payés à la livraison.', { name: gymName, city })}</p>
+      <div
+        ref={dial} className="rk-hero__dial" role="slider" tabIndex={0}
+        aria-label={t('shop.turnPlate', 'Tourne le disque pour changer de produit')} aria-valuemin={1} aria-valuemax={items.length || 1} aria-valuenow={idx + 1}
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1); } }}
+      >
+        <HeroPlate state={state} />
+      </div>
+      <span className="rk-hero__floor" aria-hidden="true" />
+      {p && (
+        <button ref={prodRef} key={p.id} className="rk-hero__prod" onClick={() => onOpen(p)} aria-label={p.name}>
+          <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut />
+        </button>
+      )}
+      {p && (
+        <div className="rk-hero__tag">
+          <span className="rk-hero__price">{pct > 0 && <s>{fmt(p.price)}</s>}<b>{fmt(unitPrice(p))}</b></span>
+          <span className="rk-hero__name">{p.name}</span>
+        </div>
+      )}
+      <div className="rk-hero__cta">
+        {p
+          ? <button className="ps-btn rk-btn" onClick={(e) => onAdd(p, e.currentTarget)}><Plus size={18} strokeWidth={2.75} /> {hasVariants(p) ? t('shop.chooseLoad', 'Choisir') : t('shop.load', 'Charger')}</button>
+          : <button className="ps-btn rk-btn" onClick={onShop}>{t('shop.shopNow', 'Découvrir la boutique')}</button>}
+        {wa && p && <a className="rk-wa" href={waLink(wa, t('shop.waHero', 'Bonjour, je voudrais : {{name}} ({{price}}). {{link}}', { name: p.name, price: fmt(unitPrice(p)), link: productLink(p) }))} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={22} /></a>}
+      </div>
+      {items.length > 1 && (
+        <p className="rk-hero__hint"><RotateCw size={16} /> {t('shop.turnHint', 'Tourne le disque')} <span>{items.map((x, i) => <i key={x.id} className={i === idx ? 'is-on' : ''} />)}</span></p>
+      )}
+    </section>
+  );
+}
+
+// A pack whose products come in flavours or sizes: pick them, then the whole pack goes in.
+function PackSheet({ pk, onClose, onLoad }) {
+  const { t } = useTranslation();
+  useEscape(onClose);
+  const [pick, setPick] = useState(() => Object.fromEntries(pk.items.map((x) => [x.id, x.variants?.find((v) => v.in_stock)?.id || null])));
+  const ready = pk.items.every((x) => !hasVariants(x) || pick[x.id]);
+  return (
+    <div className="ps-overlay ps-overlay--center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="ps-detail rk-sheet" role="dialog" aria-modal="true" aria-label={pk.name}>
+        <button className="ps-detail__close ps-iconbtn" onClick={onClose} aria-label={t('shop.close', 'Fermer')}><X size={22} /></button>
+        <h2 className="rk-sheet__title">{pk.name}</h2>
+        <p className="ps-muted"><s>{fmt(pk.full)}</s> <b className="rk-sheet__price">{fmt(pk.price)}</b> · −{pk.discount_pct}%</p>
+        {pk.items.map((x) => (
+          <div key={x.id} className="rk-sheet__item">
+            <span className="rk-sheet__img"><ProductImage src={x.image_url} alt="" name="" category={x.category} cut /></span>
+            <div>
+              <b>{x.name}</b>
+              {hasVariants(x) && (
+                <div className="ps-flavours__list" role="radiogroup" aria-label={variantText(t, x, 'one')}>
+                  {x.variants.map((v) => <button key={v.id} type="button" role="radio" aria-checked={pick[x.id] === v.id} disabled={!v.in_stock} className={`ps-flavour${v.in_stock ? '' : ' is-out'}`} onClick={() => setPick((m) => ({ ...m, [x.id]: v.id }))}>{v.name}</button>)}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+        <button className="ps-btn rk-btn ps-btn--block" disabled={!ready} onClick={() => onLoad(pk.items.map((x) => ({ product: x, variant: x.variants?.find((v) => v.id === pick[x.id]) || null })))}>
+          <Plus size={18} strokeWidth={2.75} /> {t('shop.loadPack', 'Charger le pack')} · {fmt(pk.price)}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// "Tell me when it's back": the customer leaves a WhatsApp number; in-stock alternatives meanwhile.
+function AlertSheet({ product, variant, similar, onClose, onOpen }) {
+  const { t } = useTranslation();
+  useEscape(onClose);
+  const [phone, setPhone] = useState(() => safeRead(LAST_ORDER_KEY, null)?.phone || '');
+  const [state, setState] = useState('form'); // form | sending | done
+  const [error, setError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    const digits = phone.replace(/[\s\-.()]/g, '');
+    if (!/^(?:\+212|00212|0)[5-7]\d{8}$/.test(digits)) { setError(t('shop.errPhone', 'Numéro marocain invalide (ex : 06 12 34 56 78)')); return; }
+    setState('sending'); setError('');
+    try {
+      await createStockAlert({ product_id: product.id, variant_id: variant?.id ?? null, phone });
+      setState('done'); clank(0.7); navigator.vibrate?.([15, 30, 15]);
+    } catch (err) {
+      setState('form');
+      setError(err.response?.status === 429 ? t('shop.errTooMany', 'Trop de demandes en peu de temps. Réessayez dans quelques minutes.') : t('shop.errNetworkShort', 'Impossible de joindre la boutique. Vérifiez votre connexion internet et réessayez.'));
+    }
+  };
+  const name = variant ? `${product.name} — ${variant.name}` : product.name;
+  return (
+    <div className="ps-overlay ps-overlay--center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="ps-detail rk-sheet" role="dialog" aria-modal="true" aria-label={t('shop.notifyMe', 'Me prévenir du retour')}>
+        <button className="ps-detail__close ps-iconbtn" onClick={onClose} aria-label={t('shop.close', 'Fermer')}><X size={22} /></button>
+        {state === 'done' ? (
+          <div className="rk-alert__ok">
+            <span className="rk-alert__bell"><BellIcon /></span>
+            <h2 className="rk-sheet__title">{t('shop.alertOk', 'C’est noté')}</h2>
+            <p>{t('shop.alertOkSub', 'On vous écrit sur WhatsApp dès que {{name}} est de retour.', { name })}</p>
+          </div>
+        ) : (
+          <form onSubmit={submit} noValidate>
+            <div className="rk-alert__top">
+              <span className="rk-sheet__img is-out"><ProductImage src={product.image_url} alt="" name="" category={product.category} cut /></span>
+              <h2 className="rk-sheet__title">{t('shop.alertTitle', 'Il revient bientôt')}</h2>
+            </div>
+            <p className="ps-muted">{t('shop.alertSub', '{{name}} est épuisé pour le moment. Laissez votre numéro : on vous prévient sur WhatsApp dès qu’il revient.', { name })}</p>
+            <label className="ps-field">
+              <span>{t('shop.phoneWa', 'Votre numéro WhatsApp')}</span>
+              <input type="tel" inputMode="tel" dir="ltr" value={phone} onChange={(e) => { setPhone(e.target.value); setError(''); }} placeholder="06 12 34 56 78" autoComplete="tel" aria-invalid={!!error} />
+              {error && <small className="ps-err">{error}</small>}
+            </label>
+            <button type="submit" className="ps-btn rk-btn ps-btn--block" disabled={state === 'sending'}><BellIcon /> {state === 'sending' ? t('shop.sending', 'Envoi…') : t('shop.notifyMeShort', 'Me prévenir')}</button>
+          </form>
+        )}
+        {similar.length > 0 && (
+          <div className="rk-alert__similar">
+            <h3>{t('shop.meanwhile', 'En attendant, en stock')}</h3>
+            {similar.map((x) => (
+              <button key={x.id} className="rk-alert__item" onClick={() => onOpen(x)}>
+                <span className="rk-sheet__img"><ProductImage src={x.image_url} alt="" name="" category={x.category} cut /></span>
+                <b>{x.name}</b><span>{fmt(unitPrice(x))}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1009,7 +1520,7 @@ function SearchRow({ p, q, variant, catLabel, onPick, onAdd, added }) {
     <li className={`ps-res${p.in_stock ? '' : ' is-out'}`}>
       <button className="ps-res__main" onClick={() => onPick(p, q, variant)}>
         <span className="ps-res__img">
-          <ProductImage src={p.image_url} alt="" name="" category={p.category} />
+          <ProductImage src={p.image_url} alt="" name="" category={p.category} cut />
           {pct > 0 && <span className="ps-res__pct">-{pct}%</span>}
         </span>
         <span className="ps-res__txt">
@@ -1032,7 +1543,7 @@ function SearchRow({ p, q, variant, catLabel, onPick, onAdd, added }) {
   );
 }
 
-function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, info, catLabel, related, onOpen, onClose, onAdd }) {
+function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, info, catLabel, related, onOpen, onClose, onAdd, onNotify }) {
   const { t } = useTranslation();
   const [qty, setQty] = useState(1);
   const [images, setImages] = useState(p.image_url ? [p.image_url] : []);
@@ -1042,6 +1553,8 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
   const [variant, setVariant] = useState(firstInStock);
   const canBuy = p.in_stock && (!hasVariants(p) || variant?.in_stock);
   useEscape(onClose);
+  const sheet = useRef(null);
+  useSwipeDown(sheet, onClose);
 
   useEffect(() => {
     setQty(1); setCurrent(0); setImages(p.image_url ? [p.image_url] : []); setVariant(firstInStock());
@@ -1058,12 +1571,14 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
 
   return (
     <div className="ps-overlay ps-overlay--center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="ps-detail" role="dialog" aria-modal="true" aria-label={p.name}>
+      <div className="ps-detail" ref={sheet} role="dialog" aria-modal="true" aria-label={p.name}>
+        <span className="ps-detail__grab" aria-hidden="true" />
         <button className="ps-detail__close ps-iconbtn" onClick={onClose} aria-label={t('shop.close', 'Fermer')}><X size={22} /></button>
         <div className="ps-detail__grid">
-          <div className="ps-detail__gallery">
+          <div className={`ps-detail__gallery${images[current] && !cutUrl(images[current]) ? ' is-photo' : ''}`}>
             <div className="ps-detail__img">
-              <ProductImage src={images[current]} alt={p.name} name={p.name} category={p.category} />
+              <span className="rk-disc is-lime" aria-hidden="true" />
+              <ProductImage key={images[current]} src={images[current]} alt={p.name} name={p.name} category={p.category} cut />
               {pct > 0 && <span className="ps-badge">-{pct}%</span>}
             </div>
             {images.length > 1 && (
@@ -1116,6 +1631,11 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
                 </button>
               </div>
             )}
+            {!canBuy && (
+              <button className="ps-btn ps-btn--dark ps-btn--block rk-notify" onClick={() => onNotify?.(p, hasVariants(p) ? variant : null)}>
+                <BellIcon /> {t('shop.notifyMe', 'Me prévenir du retour')}
+              </button>
+            )}
             {canBuy && wa && (
               <a className="ps-btn ps-btn--wa ps-btn--block" href={waLink(wa, waText)} target="_blank" rel="noreferrer"><MessageCircle size={18} /> {t('shop.orderWa', 'Commander sur WhatsApp')}</a>
             )}
@@ -1123,6 +1643,9 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
               <button className={`ps-toggle${fav ? ' is-fav' : ''}`} aria-pressed={fav} onClick={() => onFav(p.id)}><Heart size={16} /> {fav ? t('shop.inFavs', 'Dans vos favoris') : t('shop.fav', 'Ajouter aux favoris')}</button>
               <button className="ps-toggle" onClick={() => onShare(p)}><Share2 size={16} /> {t('shop.share', 'Partager')}</button>
             </div>
+            {p.doses > 0 && (
+              <div className="rk-tub"><span className="rk-tub__jar" aria-hidden="true"><i /></span><p><b>{t('shop.tubDays', '~{{n}} jours', { n: p.doses })}</b><span>{t('shop.tubSub', '{{n}} doses : à 1 dose par jour, ce pot dure environ {{n}} jours. On peut vous le rappeler avant la fin.', { n: p.doses })}</span></p></div>
+            )}
             <ul className="ps-detail__info">
               <li><Wallet size={17} /> {t('shop.cod', 'Paiement à la livraison')}</li>
               {info && <li><Truck size={17} /> {t('shop.feeLine', '{{city}} {{local}} · autres villes {{other}}', { city: info.local_city, local: fmt(info.fee_local), other: fmt(info.fee_other) })}</li>}
@@ -1141,7 +1664,7 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
             <div className="ps-rail ps-rail--small">
               {related.map((r) => (
                 <button key={r.id} className="ps-mini" onClick={() => onOpen(r)}>
-                  <span className="ps-mini__img"><ProductImage src={r.image_url} alt="" name={r.name} category={r.category} /></span>
+                  <span className="ps-mini__img"><ProductImage src={r.image_url} alt="" name={r.name} category={r.category} cut /></span>
                   <b>{r.name}</b>
                   <Price p={r} />
                 </button>
@@ -1201,7 +1724,7 @@ function CartUpsell({ products, lines, left, onAdd, onOpen }) {
         {picks.map((p) => (
           <li key={p.id} className="ps-upsell__item">
             <button className="ps-upsell__img" onClick={() => onOpen(p)} aria-label={`${t('shop.details', 'Détails')} : ${p.name}`}>
-              <ProductImage src={p.image_url} alt="" name="" category={p.category} />
+              <ProductImage src={p.image_url} alt="" name="" category={p.category} cut />
             </button>
             <span className="ps-upsell__name">{p.name}</span>
             <span className="ps-upsell__price">{fmt(unitPrice(p))}</span>
@@ -1216,9 +1739,18 @@ function CartUpsell({ products, lines, left, onAdd, onOpen }) {
   );
 }
 
-function CartPanel({ lines, count, subtotal, info, freeFrom, products, wa, waText, setQty, onUpsellAdd, onOpen, onClose, onCheckout }) {
+// One plate per item on the cart barbell (four at most), heaviest next to the collar.
+const barItems = (lines) => lines
+  .flatMap((l) => Array.from({ length: Math.min(l.qty, 4) }, () => ({ price: unitPrice(l.product) })))
+  .sort((a, b) => b.price - a.price)
+  .slice(0, 4);
+
+function CartPanel({ lines, count, subtotal, deal, info, freeFrom, products, wa, waText, setQty, onUpsellAdd, onOpen, onClose, onCheckout }) {
   const { t } = useTranslation();
   useEscape(onClose);
+  // Reaching free delivery lifts the bar. Packs lower what is paid for the goods.
+  const goods = subtotal - (deal?.amount || 0);
+  const reached = !!freeFrom && goods >= freeFrom;
   return (
     <>
       <DrawerHead title={`${t('shop.cart', 'Panier')}${count ? ` (${count})` : ''}`} onClose={onClose} />
@@ -1231,12 +1763,13 @@ function CartPanel({ lines, count, subtotal, info, freeFrom, products, wa, waTex
         </div>
       ) : (
         <>
-          {freeFrom && <div className="ps-cart__top"><FreeShippingMeter subtotal={subtotal} freeFrom={freeFrom} /></div>}
+          <CartBar items={barItems(lines)} lift={reached} />
+          {freeFrom && <div className="ps-cart__top"><FreeShippingMeter subtotal={goods} freeFrom={freeFrom} /></div>}
           <div className="ps-cart__body">
           <ul className="ps-lines">
             {lines.map(({ key, product: p, variant, qty, photo }) => (
               <li key={key} className="ps-line">
-                <div className="ps-line__img"><ProductImage src={photo} alt="" name="" category={p.category} /></div>
+                <div className="ps-line__img"><ProductImage src={photo} alt="" name="" category={p.category} cut /></div>
                 <div className="ps-line__info">
                   <strong>{p.name}</strong>
                   {variant && <span className="ps-line__flavour">{variantText(t, p, 'one')} : {variant.name}</span>}
@@ -1253,8 +1786,10 @@ function CartPanel({ lines, count, subtotal, info, freeFrom, products, wa, waTex
           <CartUpsell products={products} lines={lines} left={freeFrom ? Math.max(0, freeFrom - subtotal) : 0} onAdd={onUpsellAdd} onOpen={onOpen} />
           </div>
           <div className="ps-drawer__foot">
-            <div className="ps-sum"><span>{t('shop.subtotal', 'Sous-total')}</span><strong>{fmt(subtotal)}</strong></div>
-            {freeFrom && subtotal >= freeFrom
+            {deal?.amount > 0 && <div className="ps-sum"><span>{t('shop.subtotal', 'Sous-total')}</span><span>{fmt(subtotal)}</span></div>}
+            {deal?.amount > 0 && <div className="ps-sum rk-deal"><span>{t('shop.packDeal', 'Remise packs')} · {deal.names.join(', ')}</span><span>−{fmt(deal.amount)}</span></div>}
+            <div className="ps-sum"><span>{deal?.amount > 0 ? t('shop.afterDeal', 'Après remise') : t('shop.subtotal', 'Sous-total')}</span><strong>{fmt(goods)}</strong></div>
+            {freeFrom && goods >= freeFrom
               ? <p className="ps-hint"><Gift size={15} /> {t('shop.freeDoneHint', 'Livraison offerte partout au Maroc.')}</p>
               : info && <p className="ps-hint"><Truck size={15} /> {t('shop.shippingHint', 'Livraison : {{city}} {{local}}, autres villes {{other}}', { city: info.local_city, local: fmt(info.fee_local), other: fmt(info.fee_other) })}</p>}
             <button className="ps-btn ps-btn--dark ps-btn--block" onClick={onCheckout}>{t('shop.checkout', 'Commander')} <ArrowRight size={17} className="flip-rtl" /></button>
@@ -1266,7 +1801,7 @@ function CartPanel({ lines, count, subtotal, info, freeFrom, products, wa, waTex
   );
 }
 
-function CheckoutPanel({ lines, subtotal, info, freeFrom, onBack, onDone, onStockChanged }) {
+function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, onStockChanged }) {
   const { t } = useTranslation();
   const [form, setForm] = useState(() => ({
     name: '', phone: '', delivery: 'delivery', city: info?.local_city || 'Tanger', otherCity: '', address: '', notes: '', website: '',
@@ -1274,6 +1809,11 @@ function CheckoutPanel({ lines, subtotal, info, freeFrom, onBack, onDone, onStoc
   const [errors, setErrors] = useState({});
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  // "Remind me before my tub runs out": offered when a product says how many doses it holds.
+  const tubs = lines.filter((l) => l.product.doses > 0).sort((a, b) => a.product.doses * a.qty - b.product.doses * b.qty);
+  const [openedAt] = useState(() => Date.now());
+  const remindDay = tubs.length ? new Date(openedAt + Math.max(1, tubs[0].product.doses * tubs[0].qty - 5) * 86400000) : null;
+  const [remind, setRemind] = useState(false);
   useEscape(onBack);
 
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: '' })); };
@@ -1281,9 +1821,11 @@ function CheckoutPanel({ lines, subtotal, info, freeFrom, onBack, onDone, onStoc
   const isLocal = norm(city) === norm(info?.local_city || 'Tanger');
   const baseFee = form.delivery === 'pickup' ? 0 : (isLocal ? info?.fee_local ?? 20 : info?.fee_other ?? 35);
   // Same rule as the server, which recomputes it when the order arrives.
-  const freeReached = form.delivery === 'delivery' && !!freeFrom && subtotal >= freeFrom;
+  const off = deal?.amount || 0;
+  const goods = subtotal - off;
+  const freeReached = form.delivery === 'delivery' && !!freeFrom && goods >= freeFrom;
   const fee = freeReached ? 0 : baseFee;
-  const total = subtotal + fee;
+  const total = goods + fee;
 
   const validate = () => {
     const e = {};
@@ -1318,6 +1860,7 @@ function CheckoutPanel({ lines, subtotal, info, freeFrom, onBack, onDone, onStoc
         utm_source: safeRead(UTM_KEY, null),
         website: form.website,
         items: lines.map((l) => ({ product_id: l.product.id, quantity: l.qty, ...(l.variant ? { variant_id: l.variant.id } : {}) })),
+        remind: remind && !!remindDay,
       });
       onDone(res, form.phone);
     } catch (err) {
@@ -1399,7 +1942,15 @@ function CheckoutPanel({ lines, subtotal, info, freeFrom, onBack, onDone, onStoc
       </div>
 
       <div className="ps-drawer__foot">
+        {remindDay && (
+          <button type="button" className={`rk-remind${remind ? ' is-on' : ''}`} onClick={() => setRemind((v) => !v)} aria-pressed={remind}>
+            <span className="rk-remind__cal" aria-hidden="true"><b>{remindDay.getDate()}</b></span>
+            <span className="rk-remind__txt"><b>{t('shop.remindTitle', 'Rappel avant la fin de votre pot')}</b><small>{t('shop.remindSub', 'Un WhatsApp vers le {{day}} pour {{name}} ({{n}} doses).', { day: remindDay.toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', { day: 'numeric', month: 'long' }), name: tubs[0].product.name, n: tubs[0].product.doses })}</small></span>
+            <span className="rk-remind__sw" aria-hidden="true" />
+          </button>
+        )}
         <div className="ps-sum"><span>{t('shop.subtotal', 'Sous-total')}</span><span>{fmt(subtotal)}</span></div>
+        {off > 0 && <div className="ps-sum rk-deal"><span>{t('shop.packDeal', 'Remise packs')}</span><span>−{fmt(off)}</span></div>}
         <div className="ps-sum">
           <span>{t('shop.shipping', 'Livraison')}{form.delivery === 'delivery' && city ? ` · ${city}` : ''}</span>
           <span key={`fee-${fee}`} className="is-live">{freeReached
@@ -1411,7 +1962,7 @@ function CheckoutPanel({ lines, subtotal, info, freeFrom, onBack, onDone, onStoc
           <strong key={`total-${total}`} className="is-live">{fmt(total)}</strong>
         </div>
         {form.delivery === 'delivery' && freeFrom && !freeReached && (
-          <p className="ps-hint ps-hint--lime"><Gift size={15} /> {t('shop.checkoutLeft', 'Ajoutez {{amount}} au panier pour la livraison offerte.', { amount: fmt(freeFrom - subtotal) })}</p>
+          <p className="ps-hint ps-hint--lime"><Gift size={15} /> {t('shop.checkoutLeft', 'Ajoutez {{amount}} au panier pour la livraison offerte.', { amount: fmt(freeFrom - goods) })}</p>
         )}
         {submitError && <p className="ps-err ps-err--block" role="alert">{submitError}</p>}
         <button type="submit" className="ps-btn ps-btn--dark ps-btn--block" disabled={sending}>
@@ -1427,7 +1978,7 @@ function DonePanel({ order, info, onClose, onTrack }) {
   const { t } = useTranslation();
   const wa = waNumber(info?.whatsapp);
   const msg = t('shop.waMsg', 'Bonjour, je viens de passer la commande {{ref}} sur votre boutique.', { ref: order.reference });
-  const issued = new Date().toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  const issued = new Date().toLocaleString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', { dateStyle: 'short', timeStyle: 'short' });
   const pickup = order.delivery === 'pickup';
   const [qr, setQr] = useState(null);
   useEffect(() => {
@@ -1437,14 +1988,23 @@ function DonePanel({ order, info, onClose, onTrack }) {
       .then(setQr)
       .catch(() => setQr(null));
   }, [order.reference]);
+  // The bar is lifted and held, then the order number is stamped.
+  const stampRef = useRef(null);
+  useEffect(() => {
+    const a = setTimeout(() => { navigator.vibrate?.([20, 40, 60]); puff(window.innerWidth / 2 - 90, 150, 30, 1.5, true); puff(window.innerWidth / 2 + 90, 150, 30, 1.5, true); }, 1000);
+    const b = setTimeout(() => { clank(1.3); puffAt(stampRef.current, 30, 1.2, true); }, 1900);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, []);
+  const plates = order.lines.flatMap((l) => Array.from({ length: Math.min(l.quantity, 4) }, () => ({ price: l.price }))).sort((x, y) => y.price - x.price).slice(0, 4);
   return (
-    <div className="ps-done">
+    <div className="ps-done rk-done">
       <DrawerHead title={t('shop.thanks', 'Merci pour votre commande !')} onClose={onClose} />
       <div className="ps-done__scroll">
+        <CartBar items={plates} lift hold />
+        <p className="rk-done__k">{t('shop.doneKicker', 'Bien joué')}</p>
+        <h3 className="rk-done__h">{t('shop.doneTitle', 'Commande validée')}</h3>
         <div className="ps-done__card">
-          <span className="ps-done__check"><Check size={30} /></span>
-          <p className="ps-muted">{t('shop.orderNumber', 'Numéro de commande')}</p>
-          <p className="ps-done__ref" dir="ltr">{order.reference}</p>
+          <div ref={stampRef} className="rk-stamp2" dir="ltr"><small>{t('shop.orderNumber', 'Numéro de commande')}</small><b>{order.reference}</b></div>
           {qr && <img className="ps-done__qr" src={qr} alt={`QR ${order.reference}`} />}
           <ol className="ps-steps">
             <li className="is-done"><span>{t('shop.stampIssued', 'Commande reçue')}</span><small dir="ltr">{issued}</small></li>
@@ -1453,6 +2013,7 @@ function DonePanel({ order, info, onClose, onTrack }) {
           </ol>
           <div className="ps-done__lines">
             {order.lines.map((l, i) => <div key={i} className="ps-sum"><span>{l.quantity} × {l.name}{l.variant ? ` — ${l.variant}` : ''}</span><span>{fmt(l.price * l.quantity)}</span></div>)}
+            {order.discount > 0 && <div className="ps-sum rk-deal"><span>{t('shop.packDeal', 'Remise packs')}{order.discount_label ? ` · ${order.discount_label}` : ''}</span><span>−{fmt(order.discount)}</span></div>}
             <div className="ps-sum"><span>{t('shop.shipping', 'Livraison')}</span><span>{order.shipping_fee ? fmt(order.shipping_fee) : (order.delivery === 'delivery' ? t('shop.freeShipping', 'Offerte') : t('shop.free', 'Gratuit'))}</span></div>
             <div className="ps-sum ps-sum--total">
               <span>{pickup ? t('shop.totalPickup', 'Total à payer au retrait') : t('shop.totalCod', 'Total à payer à la réception')}</span>
@@ -1460,6 +2021,10 @@ function DonePanel({ order, info, onClose, onTrack }) {
             </div>
           </div>
         </div>
+        {order.remind_on && (
+          <div className="rk-rdone"><span className="rk-rdone__page" aria-hidden="true"><small>{shopDate(order.remind_on, { month: 'short' })}</small><b>{new Date(`${order.remind_on}T12:00`).getDate()}</b></span>
+            <p><b>{t('shop.remindDone', 'Rappel programmé')}</b><span>{t('shop.remindDoneSub', 'On vous écrit sur WhatsApp vers le {{day}}, avant la fin de votre pot.', { day: shopDate(order.remind_on, { day: 'numeric', month: 'long' }) })}</span></p></div>
+        )}
         <p className="ps-hint"><Phone size={15} /> {pickup
           ? t('shop.nextPickup', 'Nous vous appelons dès que votre commande est prête à la salle.')
           : t('shop.nextDelivery', 'Nous vous appelons très vite pour confirmer, puis nous l’expédions.')}</p>

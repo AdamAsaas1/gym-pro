@@ -1,12 +1,14 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ShoppingBag, Search, Pencil, Trash2, Plus, Image as ImageIcon, ClipboardList, AlertTriangle, Settings2, X, Check } from 'lucide-react';
+import { ShoppingBag, Search, Pencil, Trash2, Plus, Image as ImageIcon, ClipboardList, AlertTriangle, Settings2, X, Check, BellRing, Package } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ShopSettingsModal from '../components/ShopSettingsModal';
 import Modal from '../components/Modal';
 import { getProducts, createProduct, updateProduct, deleteProduct } from '../api/client';
 import { useTranslation } from 'react-i18next';
 import OrdersPanel from '../components/OrdersPanel';
+import ShopFollowUps from '../components/ShopFollowUps';
+import ShopPacksPromos from '../components/ShopPacksPromos';
 import { useGym } from '../context/GymContext';
 import './Boutique.css';
 
@@ -371,6 +373,7 @@ export default function Boutique() {
     if (location.state?.activeTab) return location.state.activeTab;
     const params = new URLSearchParams(location.search);
     if (params.get('tab') === 'commandes') return 'commandes';
+    if (params.get('tab') === 'relances') return 'relances';
     return 'products';
   });
   
@@ -408,6 +411,7 @@ export default function Boutique() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'superadmin';
   const [shopSettingsOpen, setShopSettingsOpen] = useState(false);
+  const [followCount, setFollowCount] = useState(0);
   const pendingCount = commandes.filter((c) => c.status === 'pending').length;
   const lowStock = products.filter((p) => p.stock <= 5);
 
@@ -493,7 +497,26 @@ export default function Boutique() {
           {t('store.tabs.orders', 'Commandes')}
           {pendingCount > 0 && <span className="store-tab-badge">{pendingCount}</span>}
         </button>
+        <button
+          className={`store-tab-btn ${activeTab === 'relances' ? 'active' : ''}`}
+          onClick={() => setActiveTab('relances')}
+        >
+          <BellRing size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
+          {t('store.tabs.followUps', 'À relancer')}
+          {followCount > 0 && <span className="store-tab-badge">{followCount}</span>}
+        </button>
+        {isSuperAdmin && (
+          <button
+            className={`store-tab-btn ${activeTab === 'packs' ? 'active' : ''}`}
+            onClick={() => setActiveTab('packs')}
+          >
+            <Package size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
+            {t('store.tabs.packs', 'Packs & promos')}
+          </button>
+        )}
       </div>
+      {/* Counts the customers to message, even before the tab is opened. */}
+      {activeTab !== 'relances' && <span hidden><ShopFollowUps onCount={setFollowCount} /></span>}
 
       {activeTab === 'products' ? (
         <>
@@ -581,6 +604,10 @@ export default function Boutique() {
             )}
           </div>
         </>
+      ) : activeTab === 'relances' ? (
+        <ShopFollowUps onCount={setFollowCount} />
+      ) : activeTab === 'packs' && isSuperAdmin ? (
+        <ShopPacksPromos products={products} />
       ) : (
         <OrdersPanel commandes={commandes} setCommandes={setCommandes} gymName={gymSettings?.name?.trim()} />
       )}
