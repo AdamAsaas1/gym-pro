@@ -127,7 +127,7 @@ function Snow({ host }) {
     const cv = ref.current; const box = host.current;
     if (!cv || !box) return undefined;
     const g = cv.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = 1; // soft flakes need no retina canvas: a quarter of the pixels to clear each frame
     const soft = sprite('soft'); const crystal = sprite('crystal');
     let w = 0; let h = 0; let flakes = []; let raf = 0; let seen = false; let last = 0;
     const make = (y) => {
@@ -140,7 +140,7 @@ function Snow({ host }) {
     const fit = () => {
       w = box.clientWidth; h = box.clientHeight;
       cv.width = w * dpr; cv.height = h * dpr; cv.style.width = `${w}px`; cv.style.height = `${h}px`;
-      const n = Math.round(Math.min(260, (w * h) / 2600));
+      const n = Math.round(Math.min(140, (w * h) / 4200));
       flakes = Array.from({ length: n }, () => make());
     };
     const draw = (t) => {
@@ -193,6 +193,8 @@ function Peg() {
   );
 }
 
+const MAX_SWING = 7; // degrees: a gentle sway, never a lurch
+
 export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
   const { t } = useTranslation();
   const host = useRef(null);
@@ -210,7 +212,8 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
   // wide screens: the tree and the snowman stand on the snow on each side of the rail
   const wide = useWide('(min-width: 1240px)');
 
-  // ── swinging: a damped spring per garment, driven only while something moves ──
+  // ── swinging: a well-damped spring per garment (one soft overshoot, settles in about half a second),
+  // driven only while something moves; the angle goes straight to transform (no style recalculation). ──
   const step = () => {
     let prev = 0;
     const tick = (tm) => {
@@ -218,9 +221,9 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
       const dt = Math.min(0.032, (tm - prev) / 1000); prev = tm;
       let moving = false;
       phys.current.forEach((s, i) => {
-        s.v += (-58 * s.a - 3.4 * s.v) * dt; s.a = Math.max(-16, Math.min(16, s.a + s.v * dt));
-        if (Math.abs(s.a) > 0.03 || Math.abs(s.v) > 0.05) moving = true; else { s.a = 0; s.v = 0; }
-        const el = swings.current[i]; if (el) el.style.setProperty('--sw', `${s.a.toFixed(2)}deg`);
+        s.v += (-46 * s.a - 10 * s.v) * dt; s.a = Math.max(-MAX_SWING, Math.min(MAX_SWING, s.a + s.v * dt));
+        if (Math.abs(s.a) > 0.02 || Math.abs(s.v) > 0.05) moving = true; else { s.a = 0; s.v = 0; }
+        const el = swings.current[i]; if (el) el.style.transform = `rotate(${s.a.toFixed(2)}deg)`;
       });
       loop.current = moving ? requestAnimationFrame(tick) : 0;
     };
@@ -229,7 +232,7 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
   const kick = (i, v) => {
     if (reduced()) return;
     const s = phys.current[i]; if (!s) return;
-    s.v = Math.max(-170, Math.min(170, s.v + v));
+    s.v = Math.max(-90, Math.min(90, s.v + v));
     if (!loop.current) step();
   };
   useEffect(() => () => cancelAnimationFrame(loop.current), []);
@@ -237,11 +240,16 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
 
   // The garment in the middle of the rail is the one on the tag (phones); a swipe swings them all.
   const lastScroll = useRef({ x: 0, t: 0 });
-  const onScroll = (e) => {
+  const scrollFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+  // Scroll events come faster than frames: measure once per frame, never in the middle of one.
+  const onScroll = () => { if (!scrollFrame.current) scrollFrame.current = requestAnimationFrame(afterScroll); };
+  const afterScroll = (tm) => {
+    scrollFrame.current = 0;
     const el = track.current; if (!el) return;
-    const tm = e.timeStamp; const x = el.scrollLeft;
+    const x = el.scrollLeft;
     const dt = tm - lastScroll.current.t;
-    if (dt > 0 && dt < 120) { const vel = (x - lastScroll.current.x) / dt; items.forEach((_, i) => kick(i, -vel * 26)); }
+    if (dt > 0 && dt < 120) { const vel = (x - lastScroll.current.x) / dt; items.forEach((_, i) => kick(i, -vel * 9)); }
     lastScroll.current = { x, t: tm };
     if (el.scrollWidth <= el.clientWidth + 4) return;
     const mid = el.getBoundingClientRect().left + el.clientWidth / 2;
@@ -259,12 +267,12 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
     if (i === sel) {
       const g = garments[items[i].id];
       if (g?.worn) { setTurned((s) => ({ ...s, [items[i].id]: !s[items[i].id] })); jingle(); }
-      kick(i, 120);
+      kick(i, 55);
       return;
     }
-    setSel(i); center(i); kick(i, 90); whoosh();
+    setSel(i); center(i); kick(i, 40); whoosh();
   };
-  const onHover = (i, e) => { if (e.pointerType === 'mouse') kick(i, e.movementX * 2.2); };
+  const onHover = (i, e) => { if (e.pointerType === 'mouse') kick(i, Math.max(-6, Math.min(6, e.movementX)) * 0.9); };
 
   const p = items[Math.min(sel, items.length - 1)];
   const g = p ? garments[p.id] : null;
@@ -275,7 +283,7 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
   const add = () => {
     if (variants.length && !size) { setNeedSize((n) => n + 1); return; }
     onAdd(p, size, fronts.current[sel]);
-    kick(sel, -140);
+    kick(sel, -60);
   };
 
   // Lede numbers from the products themselves.
