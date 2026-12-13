@@ -1868,11 +1868,12 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
 
   const validate = () => {
     const e = {};
-    if (form.name.trim().length < 2) e.name = t('shop.errName', 'Indiquez votre nom complet');
+    if (form.name.trim().replace(/\s+/g, ' ').length < 2) e.name = t('shop.errName', 'Indiquez votre nom complet');
     const digits = form.phone.replace(/[\s\-.()]/g, '');
     if (!/^(?:\+212|00212|0)[5-7]\d{8}$/.test(digits)) e.phone = t('shop.errPhone', 'Numéro marocain invalide (ex : 06 12 34 56 78)');
     if (form.delivery === 'delivery') {
-      if (!city) e.city = t('shop.errCity', 'Indiquez votre ville');
+      if (form.city === '__other' && !city) e.city = t('shop.errOtherCity', 'Écrivez le nom de votre ville');
+      else if (!city) e.city = t('shop.errCity', 'Indiquez votre ville');
       if (form.address.trim().length < 5) e.address = t('shop.errAddress', 'Indiquez votre adresse de livraison');
     }
     return e;
@@ -1883,7 +1884,12 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
     const e = validate();
     if (Object.keys(e).length) {
       setErrors(e);
-      requestAnimationFrame(() => document.querySelector('.ps-form [aria-invalid="true"]')?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' }));
+      // The first field in error gets the focus (its message is read with it) and comes into view.
+      requestAnimationFrame(() => {
+        const first = document.querySelector('.ps-checkout [aria-invalid="true"]');
+        first?.focus({ preventScroll: true });
+        first?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      });
       return;
     }
     setSending(true);
@@ -1913,6 +1919,9 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
         const product = lines.find((l) => l.product.name === d.name)?.product;
         setSubmitError(variantText(t, product, 'required', { name: d.name }));
         onStockChanged();
+      } else if (d?.code === 'address_required') {
+        setErrors(validate());
+        setSubmitError(t('shop.errAddress', 'Indiquez votre adresse de livraison'));
       } else if (!err.response) {
         // No answer at all: the phone is offline or the server is down, the form itself is fine.
         setSubmitError(t('shop.errNetwork', 'Impossible de joindre la boutique. Vérifiez votre connexion internet et réessayez : vos informations sont gardées.'));
@@ -1943,26 +1952,41 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
           {err('phone')}
         </label>
 
-        <div className="ps-choice" role="radiogroup" aria-label={t('shop.deliveryMode', 'Mode de réception')}>
-          <button type="button" role="radio" aria-checked={form.delivery === 'delivery'} onClick={() => set('delivery', 'delivery')}>
-            <Truck size={20} />
-            <span>{t('shop.homeDelivery', 'Livraison à domicile')}<small>{t('shop.cod', 'Paiement à la livraison')}</small></span>
-          </button>
-          <button type="button" role="radio" aria-checked={form.delivery === 'pickup'} onClick={() => set('delivery', 'pickup')}>
-            <Store size={20} />
-            <span>{t('shop.pickup', 'Retrait à la salle')}<small>{t('shop.free', 'Gratuit')}</small></span>
-          </button>
+        {/* Radio group: Tab reaches the chosen mode, the arrow keys change it (WAI-ARIA radio pattern). */}
+        <div className="ps-choice" role="radiogroup" aria-label={t('shop.deliveryMode', 'Mode de réception')}
+          onKeyDown={(e) => {
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+            e.preventDefault();
+            const next = form.delivery === 'delivery' ? 'pickup' : 'delivery';
+            set('delivery', next);
+            e.currentTarget.querySelector(`[data-mode="${next}"]`)?.focus();
+          }}>
+          {[
+            ['delivery', <Truck key="i" size={20} aria-hidden="true" />, t('shop.homeDelivery', 'Livraison à domicile'), t('shop.cod', 'Paiement à la livraison')],
+            ['pickup', <Store key="i" size={20} aria-hidden="true" />, t('shop.pickup', 'Retrait à la salle'), t('shop.free', 'Gratuit')],
+          ].map(([mode, icon, label, sub]) => (
+            <button key={mode} type="button" role="radio" data-mode={mode} aria-checked={form.delivery === mode} tabIndex={form.delivery === mode ? 0 : -1}
+              aria-label={`${label}, ${sub}`} onClick={() => set('delivery', mode)}>
+              {icon}
+              <span aria-hidden="true">{label}<small>{sub}</small></span>
+            </button>
+          ))}
         </div>
 
         {form.delivery === 'delivery' && (
           <>
             <label className="ps-field">
               <span>{t('shop.city', 'Ville')}</span>
-              <select value={form.city} onChange={(e) => set('city', e.target.value)}>
+              <select value={form.city} onChange={(e) => set('city', e.target.value)} autoComplete="address-level2"
+                aria-invalid={!!errors.city && form.city !== '__other'} aria-describedby={errors.city && form.city !== '__other' ? 'err-city' : undefined}>
                 {CITIES.map((c) => <option key={c} value={c}>{placeName(c)}</option>)}
                 <option value="__other">{t('shop.otherCity', 'Autre ville…')}</option>
               </select>
-              {form.city === '__other' && <input value={form.otherCity} onChange={(e) => set('otherCity', e.target.value)} placeholder={t('shop.cityName', 'Nom de la ville')} aria-label={t('shop.cityName', 'Nom de la ville')} />}
+              {form.city === '__other' && (
+                <input value={form.otherCity} onChange={(e) => { set('otherCity', e.target.value); setErrors((er) => ({ ...er, city: '' })); }}
+                  placeholder={t('shop.cityName', 'Nom de la ville')} aria-label={t('shop.cityName', 'Nom de la ville')} autoComplete="address-level2"
+                  aria-invalid={!!errors.city} aria-describedby={errors.city ? 'err-city' : undefined} />
+              )}
               {err('city')}
             </label>
             <label className="ps-field">
@@ -1982,9 +2006,10 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
 
       <div className="ps-drawer__foot">
         {remindDay && (
-          <button type="button" className={`rk-remind${remind ? ' is-on' : ''}`} onClick={() => setRemind((v) => !v)} aria-pressed={remind}>
+          <button type="button" className={`rk-remind${remind ? ' is-on' : ''}`} onClick={() => setRemind((v) => !v)}
+            role="switch" aria-checked={remind} aria-labelledby="remind-title" aria-describedby="remind-sub">
             <span className="rk-remind__cal" aria-hidden="true"><b>{remindDay.getDate()}</b></span>
-            <span className="rk-remind__txt"><b>{t('shop.remindTitle', 'Rappel avant la fin de votre pot')}</b><small>{t('shop.remindSub', 'Un WhatsApp vers le {{day}} pour {{name}} ({{n}} doses).', { day: remindDay.toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', { day: 'numeric', month: 'long' }), name: tubs[0].product.name, n: tubs[0].product.doses })}</small></span>
+            <span className="rk-remind__txt"><b id="remind-title">{t('shop.remindTitle', 'Rappel avant la fin de votre pot')}</b><small id="remind-sub">{t('shop.remindSub', 'Un WhatsApp vers le {{day}} pour {{name}} ({{n}} doses).', { day: remindDay.toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', { day: 'numeric', month: 'long' }), name: tubs[0].product.name.replace(/\s*\(\d+\s*(?:doses?|جرعة)\)\s*$/i, ''), n: tubs[0].product.doses })}</small></span>
             <span className="rk-remind__sw" aria-hidden="true" />
           </button>
         )}
