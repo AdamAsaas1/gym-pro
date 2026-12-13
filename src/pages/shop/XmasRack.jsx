@@ -4,6 +4,7 @@
 // shop by itself when the offer ends (XMAS_END).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import i18next from 'i18next';
 import { ArrowRight, Hand, RotateCw, ShoppingBag } from 'lucide-react';
 import { getShopProduct } from '../../api/client';
 import { jingle, whoosh } from './fx';
@@ -17,6 +18,9 @@ const pct = (p) => Math.round((1 - p.promo / p.price) * 100);
 
 // Reads a cut-out photo: its proportions and where each piece (jacket, trousers) starts at the
 // top, so a peg can hold it there. Only same-origin cut-outs can be read; others keep defaults.
+// An amount in dirhams, kept in order inside the sentence ("210 درهم" in Arabic).
+const dh = (n) => (i18next.language === 'ar' ? `\u2067${n}\u00a0درهم\u2069` : `\u2066${n}\u00a0DH\u2069`);
+
 function readPhoto(src, isCut) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -294,10 +298,10 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
         <h2 id="xm-title"><span className="xm__w1">{t('shop.xmasA', 'Spécial')}<SantaHat /></span> {t('shop.xmasB', 'Noël')}</h2>
         <p className="xm__lede">
           {items.length === 1
-            ? t('shop.xmasLede1', 'Survêtement d’entraînement à {{price}} au lieu de {{old}}.', { price: `⁦${items[0].promo}\u00a0DH⁩`, old: `⁦${items[0].price}\u00a0DH⁩` })
+            ? t('shop.xmasLede1', 'Survêtement d’entraînement à {{price}} au lieu de {{old}}.', { price: dh(items[0].promo), old: dh(items[0].price) })
             : sameDeal
-            ? t('shop.xmasLede', '{{n}} survêtements d’entraînement à {{price}} au lieu de {{old}}.', { n: items.length, price: `⁦${items[0].promo}\u00a0DH⁩`, old: `⁦${items[0].price}\u00a0DH⁩` })
-            : t('shop.xmasLedeFrom', '{{n}} survêtements d’entraînement en promo, dès {{price}}.', { n: items.length, price: `⁦${Math.min(...items.map((x) => x.promo))}\u00a0DH⁩` })}
+            ? t('shop.xmasLede', '{{n}} survêtements d’entraînement à {{price}} au lieu de {{old}}.', { n: items.length, price: dh(items[0].promo), old: dh(items[0].price) })
+            : t('shop.xmasLedeFrom', '{{n}} survêtements d’entraînement en promo, dès {{price}}.', { n: items.length, price: dh(Math.min(...items.map((x) => x.promo))) })}
           {names.length > 1 && <> {t('shop.xmasSizes', 'Tailles {{from}} à {{to}}.', { from: names[0], to: names[names.length - 1] })}</>}
           {' '}<b>{t('shop.xmasGift', 'L’idée cadeau, pour toi ou pour un proche.')}</b>
         </p>
@@ -371,9 +375,9 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
           <h3>{p.name}</h3>
           <p className="xm__set">{t('shop.xmasSet', 'Ensemble veste + pantalon')}</p>
           <p className="xm__price">
-            <s>⁦{p.price}&nbsp;DH⁩</s>
-            <b>⁦{p.promo}&nbsp;DH⁩</b>
-            <span className="xm__save">{t('shop.xmasSave', '{{amount}} d’économie', { amount: `⁦${Math.round(p.price - p.promo)}\u00a0DH⁩` })}</span>
+            <s>{dh(p.price)}</s>
+            <b>{dh(p.promo)}</b>
+            <span className="xm__save">{t('shop.xmasSave', '{{amount}} d’économie', { amount: dh(Math.round(p.price - p.promo)) })}</span>
           </p>
 
           {variants.length > 0 && (
@@ -399,7 +403,7 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
             : (
               <button type="button" className="xm__add" onClick={add}>
                 <ShoppingBag size={18} aria-hidden="true" />
-                {t('shop.xmasAdd', 'Ajouter au panier')} <span className="xm__dot" aria-hidden="true">·</span> <bdi>{p.promo}&nbsp;DH</bdi>
+                {t('shop.xmasAdd', 'Ajouter au panier')} <span className="xm__dot" aria-hidden="true">·</span> <bdi>{dh(p.promo)}</bdi>
               </button>
             )}
           <div className="xm__foot">

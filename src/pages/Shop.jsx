@@ -15,6 +15,7 @@ import { StoryBubbles, StoryViewer } from './shop/Stories';
 import { clank, isMuted, onMuteChange, puff, puffAt, setMuted, whoosh } from './shop/fx';
 import CUTOUTS from './shop/cutouts.json';
 import BLACKOUTS from './shop/blackouts.json';
+import PRODUCTS_AR from './shop/products-ar.json';
 import XmasRack from './shop/XmasRack';
 import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
@@ -53,8 +54,23 @@ const CATEGORY_LABELS = { supplements: 'Compléments', accessories: 'Accessoires
 const CATEGORY_ICONS = { supplements: FlaskConical, accessories: Dumbbell, clothing: Shirt };
 
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '');
-// Amounts are wrapped in left-to-right isolates so "35 DH" stays in order inside Arabic sentences.
-const fmt = (n) => `⁦${Math.round(n * 100) / 100} DH⁩`;
+// Amounts are isolated so they keep their order inside the other language's sentences.
+// In Arabic the Moroccan dirham is written out: "210 درهم".
+const fmt = (n) => {
+  const v = Math.round(n * 100) / 100;
+  return i18next.language === 'ar' ? `\u2067${v}\u00a0درهم\u2069` : `\u2066${v} DH\u2069`;
+};
+// Arabic version: product names, descriptions and option names written in Arabic
+// (shop/products-ar.json, by product id); brands stay in Latin letters as on the packs.
+const AR_OPTION = { chocolat: 'شوكولاتة', vanille: 'فانيليا', fraise: 'فراولة', bleu: 'أزرق', noir: 'أسود', rouge: 'أحمر', vert: 'أخضر', blanc: 'أبيض', orange: 'برتقالي', gris: 'رمادي', rose: 'وردي', jaune: 'أصفر' };
+const localizeProducts = (list, lang) => (lang !== 'ar' ? list : list.map((p) => {
+  const ar = PRODUCTS_AR[p.id];
+  const variants = p.variants?.map((v) => ({ ...v, name: AR_OPTION[v.name.trim().toLowerCase()] || v.name }));
+  return { ...p, ...(ar ? { name: ar.name, description: ar.description } : {}), variants };
+}));
+// Place names shown in Arabic (the values sent with an order stay as they are).
+const AR_PLACE = { Tanger: 'طنجة', Casablanca: 'الدار البيضاء', Rabat: 'الرباط', Marrakech: 'مراكش', 'Fès': 'فاس', 'Meknès': 'مكناس', Agadir: 'أكادير', 'Tétouan': 'تطوان', Oujda: 'وجدة', 'Kénitra': 'القنيطرة', 'Salé': 'سلا', Boukhalef: 'بوخالف' };
+const placeName = (c) => (i18next.language === 'ar' && AR_PLACE[c]) || c;
 const unitPrice = (p) => (p.promo && p.promo > 0 && p.promo < p.price ? p.promo : p.price);
 const discount = (p) => (p.promo > 0 && p.promo < p.price ? Math.round((1 - p.promo / p.price) * 100) : 0);
 // Dates in the shop's language (the browser's own locale may differ).
@@ -70,7 +86,7 @@ const SHAKER = /shaker/i;
 // Clothing and accessories come in sizes, or colours when every option is named after one;
 // everything else (supplements) in flavours.
 const SIZED_CATEGORIES = ['clothing', 'accessories'];
-const COLOUR_NAME = /^(vert|verte|rouge|bleu|bleue|noir|noire|blanc|blanche|orange|rose|jaune|gris|grise|violet|violette|marron|beige|kaki|transparent|transparente|multicolore)(\s.*)?$/i;
+const COLOUR_NAME = /^(أزرق|أسود|أحمر|أخضر|أبيض|برتقالي|رمادي|وردي|أصفر|vert|verte|rouge|bleu|bleue|noir|noire|blanc|blanche|orange|rose|jaune|gris|grise|violet|violette|marron|beige|kaki|transparent|transparente|multicolore)(\s.*)?$/i;
 const VARIANT_TEXT = {
   flavour: {
     one: ['shop.flavour', 'Goût'],
@@ -321,7 +337,8 @@ function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel, onNot
 export default function Shop() {
   const { t, i18n } = useTranslation();
   const [info, setInfo] = useState(null);
-  const [products, setProducts] = useState([]);
+  const [rawProducts, setProducts] = useState([]);
+  const products = useMemo(() => localizeProducts(rawProducts, i18n.language), [rawProducts, i18n.language]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState('all');
@@ -609,7 +626,7 @@ export default function Shop() {
   const gymName = (info?.name || 'ASAAS GYM').trim();
   const freeFrom = freeShippingFrom(info);
   const wa = waNumber(info?.whatsapp);
-  const city = info?.local_city || 'Tanger';
+  const city = placeName(info?.local_city || 'Tanger');
   const isAr = i18n.language === 'ar';
   const switchLang = () => { const next = isAr ? 'fr' : 'ar'; i18n.changeLanguage(next); safeWrite(LANG_KEY, next); };
 
@@ -715,7 +732,7 @@ export default function Shop() {
         />
 
         <div className="rk-tickers" aria-hidden="true">
-          <div className="rk-ticker is-b"><div>{Array.from({ length: 2 }, (_, k) => <span key={k}>{[SHOP_NAME, 'ASAAS Club', city, 'Boukhalef', SHOP_NAME, 'ASAAS Club', city, 'Boukhalef'].map((w, i) => <b key={i}>{w}<i /></b>)}</span>)}</div></div>
+          <div className="rk-ticker is-b"><div>{Array.from({ length: 2 }, (_, k) => <span key={k}>{[SHOP_NAME, 'ASAAS Club', city, placeName('Boukhalef'), SHOP_NAME, 'ASAAS Club', city, placeName('Boukhalef')].map((w, i) => <b key={i}>{w}<i /></b>)}</span>)}</div></div>
           <div className="rk-ticker is-a"><div>{Array.from({ length: 2 }, (_, k) => <span key={k}>{[
             info ? t('shop.tkLocal', 'Livraison {{city}} 24 h', { city }) : null,
             t('shop.factCod', 'Paiement à la livraison'),
@@ -731,12 +748,12 @@ export default function Shop() {
 
         <section className="rk-bento" aria-label={t('shop.infoTitle', 'Livraison et paiement')}>
           <div className="rk-bt is-wide">
-            <b><bdi>24 h <em>{city}</em></bdi></b>
+            <b><bdi>{t('shop.h24', '24 h')} <em>{city}</em></bdi></b>
             <span>{info ? t('shop.btLocal', 'Livré chez toi en 24 h à {{city}} pour {{local}}. Ailleurs au Maroc : 2 à 3 jours, {{other}}.', { city, local: fmt(info.fee_local), other: fmt(info.fee_other) }) : ''}</span>
             <div className="rk-route" aria-hidden="true"><i className="a" /><i className="z" /><span className="tr"><Truck size={28} /></span><small className="l">ASAAS Club</small><small className="r">{t('shop.atYours', 'Chez toi')}</small></div>
           </div>
           <div className="rk-bt"><span className="rk-cash" aria-hidden="true"><i /></span><b>{t('shop.btCash', 'Cash')}</b><span>{t('shop.btCashSub', 'Tu paies à la livraison, sans compte.')}</span></div>
-          <div className="rk-bt"><span className="rk-pin" aria-hidden="true"><MapPin size={28} /></span><b><bdi>0 DH</bdi></b><span>{t('shop.btPickup', 'Retrait gratuit à la salle, Boukhalef.')}</span></div>
+          <div className="rk-bt"><span className="rk-pin" aria-hidden="true"><MapPin size={28} /></span><b><bdi>{fmt(0)}</bdi></b><span>{t('shop.btPickup', 'Retrait gratuit à la salle, Boukhalef.')}</span></div>
           {freeFrom && (
             <div className="rk-bt is-wide">
               <b>{t('shop.btFreeA', 'Offerte')} <em>{t('shop.btFreeB', 'dès {{amount}}', { amount: fmt(freeFrom) })}</em></b>
@@ -1648,7 +1665,7 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
             )}
             <ul className="ps-detail__info">
               <li><Wallet size={17} /> {t('shop.cod', 'Paiement à la livraison')}</li>
-              {info && <li><Truck size={17} /> {t('shop.feeLine', '{{city}} {{local}} · autres villes {{other}}', { city: info.local_city, local: fmt(info.fee_local), other: fmt(info.fee_other) })}</li>}
+              {info && <li><Truck size={17} /> {t('shop.feeLine', '{{city}} {{local}} · autres villes {{other}}', { city: placeName(info.local_city), local: fmt(info.fee_local), other: fmt(info.fee_other) })}</li>}
               {freeShippingFrom(info) && (
                 <li className="is-hl"><Gift size={17} /> {unitPrice(p) * qty >= freeShippingFrom(info)
                   ? t('shop.freeWithThis', 'Livraison offerte avec ce produit')
@@ -1791,7 +1808,7 @@ function CartPanel({ lines, count, subtotal, deal, info, freeFrom, products, wa,
             <div className="ps-sum"><span>{deal?.amount > 0 ? t('shop.afterDeal', 'Après remise') : t('shop.subtotal', 'Sous-total')}</span><strong>{fmt(goods)}</strong></div>
             {freeFrom && goods >= freeFrom
               ? <p className="ps-hint"><Gift size={15} /> {t('shop.freeDoneHint', 'Livraison offerte partout au Maroc.')}</p>
-              : info && <p className="ps-hint"><Truck size={15} /> {t('shop.shippingHint', 'Livraison : {{city}} {{local}}, autres villes {{other}}', { city: info.local_city, local: fmt(info.fee_local), other: fmt(info.fee_other) })}</p>}
+              : info && <p className="ps-hint"><Truck size={15} /> {t('shop.shippingHint', 'Livraison : {{city}} {{local}}, autres villes {{other}}', { city: placeName(info.local_city), local: fmt(info.fee_local), other: fmt(info.fee_other) })}</p>}
             <button className="ps-btn ps-btn--dark ps-btn--block" onClick={onCheckout}>{t('shop.checkout', 'Commander')} <ArrowRight size={17} className="flip-rtl" /></button>
             {wa && <a className="ps-btn ps-btn--wa-line ps-btn--block" href={waLink(wa, waText())} target="_blank" rel="noreferrer"><MessageCircle size={17} /> {t('shop.orderCartWa', 'Commander via WhatsApp')}</a>}
           </div>
@@ -1920,7 +1937,7 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
             <label className="ps-field">
               <span>{t('shop.city', 'Ville')}</span>
               <select value={form.city} onChange={(e) => set('city', e.target.value)}>
-                {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                {CITIES.map((c) => <option key={c} value={c}>{placeName(c)}</option>)}
                 <option value="__other">{t('shop.otherCity', 'Autre ville…')}</option>
               </select>
               {form.city === '__other' && <input value={form.otherCity} onChange={(e) => set('otherCity', e.target.value)} placeholder={t('shop.cityName', 'Nom de la ville')} aria-label={t('shop.cityName', 'Nom de la ville')} />}

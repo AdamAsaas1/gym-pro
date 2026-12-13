@@ -622,3 +622,8 @@
 @media (max-width: 759px) {
   .ps-detail__grab { display: block; position: absolute; top: 8px; left: 50%; z-index: 4; width: 42px; height: 5px; margin-left: -21px; border-radius: 3px; background: rgba(255, 255, 255, .28); pointer-events: none; }
 }
+
+/* Arabic: the dirham is written out ("859 درهم"), so the big hero price runs smaller, and the
+   banknote chip reads درهم */
+[dir="rtl"] .rk-hero__price b { font-size: clamp(2.2rem, 10.5vw, 3rem); }
+[dir="rtl"] .rk-cash i::after { content: "درهم"; font: 800 11px var(--ps-font, sans-serif); }
