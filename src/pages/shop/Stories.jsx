@@ -43,9 +43,10 @@ export function StoryViewer({ groups, start, onClose, renderSlide, logo, account
     try { localStorage.setItem(SEEN_KEY, JSON.stringify(s)); } catch { /* private mode */ }
   }, [group.key]);
 
-  const next = useCallback(() => {
+  // auto: the timer moved on by itself, so the cube turns in silence.
+  const next = useCallback((auto = false) => {
     if (i < n - 1) { setI(i + 1); return; }
-    if (g < groups.length - 1) { setTurn(1); whoosh(); setTimeout(() => { setG(g + 1); setI(0); setTurn(0); }, 240); return; }
+    if (g < groups.length - 1) { setTurn(1); if (auto !== true) whoosh(); setTimeout(() => { setG(g + 1); setI(0); setTurn(0); }, 240); return; }
     onClose();
   }, [i, n, g, groups.length, onClose]);
   const prev = useCallback(() => {
@@ -62,7 +63,7 @@ export function StoryViewer({ groups, start, onClose, renderSlide, logo, account
       if (!paused.current) {
         const k = Math.min((now - t0.current) / DUR, 1);
         if (bar.current) bar.current.style.width = `${k * 100}%`;
-        if (k >= 1) { next(); return; }
+        if (k >= 1) { next(true); return; }
       }
       raf = requestAnimationFrame(tick);
     };

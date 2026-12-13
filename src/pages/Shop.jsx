@@ -712,7 +712,7 @@ export default function Shop() {
     let seen = false; try { seen = sessionStorage.getItem('asaas_shop_welcomed') === '1'; } catch { /* private mode */ }
     if (!lines.length || seen) return undefined;
     try { sessionStorage.setItem('asaas_shop_welcomed', '1'); } catch { /* private mode */ }
-    const show = setTimeout(() => { setWelcome(true); clank(0.4); }, 2600);
+    const show = setTimeout(() => setWelcome(true), 2600); // silent: no sound without a tap from the visitor
     const hide = setTimeout(() => setWelcome(false), 11000);
     return () => { clearTimeout(show); clearTimeout(hide); };
   }, [products.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1347,13 +1347,15 @@ function RackHero({ items, gymName, city, wa, demoted, onOpen, onAdd, onShop }) 
   const drag = useRef(null);
   const vel = useRef(0);
   const lastAuto = useRef(0);
+  const byVisitor = useRef(false); // the last product change came from a drag, tap or key (sounds only then)
   const p = items.length ? items[idx % items.length] : null;
-  const go = useCallback((d) => {
+  const go = useCallback((d, auto = false) => {
     if (items.length < 2) return;
     lastAuto.current = performance.now();
     vel.current = 12 * Math.sign(d || 1);
+    byVisitor.current = !auto;
     setIdx((i) => (i + d + items.length) % items.length);
-    whoosh();
+    if (!auto) whoosh();
   }, [items.length]);
   useEffect(() => { lastAuto.current = performance.now() + 2500; const id = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(id); }, []);
   // Spin: drag velocity, a slow idle turn and the page scroll.
@@ -1362,16 +1364,18 @@ function RackHero({ items, gymName, city, wa, demoted, onOpen, onAdd, onShop }) 
     const still = reducedMotion();
     const tick = (now) => {
       if (!drag.current) { vel.current *= 0.95; state.current.spin += (still ? 0 : 0.06) + vel.current; }
-      if (!still && items.length > 1 && now - lastAuto.current > 8000 && window.scrollY < 300 && !document.documentElement.style.overflow) go(1);
+      if (!still && items.length > 1 && now - lastAuto.current > 8000 && window.scrollY < 300 && !document.documentElement.style.overflow) go(1, true);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [go, items.length]);
-  // The product lands with a clank and some chalk.
+  // The product lands with some chalk, and a clank when the visitor turned the plate (never on its own).
   useEffect(() => {
     if (!p) return undefined;
-    const id = setTimeout(() => { clank(0.8); if (prodRef.current) { const r = prodRef.current.getBoundingClientRect(); puff(r.left + r.width / 2, r.bottom - 6, 40, 1.4); } }, 560);
+    const loud = byVisitor.current;
+    byVisitor.current = false;
+    const id = setTimeout(() => { if (loud) clank(0.8); if (prodRef.current) { const r = prodRef.current.getBoundingClientRect(); puff(r.left + r.width / 2, r.bottom - 6, 40, 1.4); } }, 560);
     return () => clearTimeout(id);
   }, [p?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const angle = (e) => { const r = dial.current.getBoundingClientRect(); return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI; };
