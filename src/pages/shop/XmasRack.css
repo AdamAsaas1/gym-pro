@@ -145,8 +145,8 @@
 
 /* ── Dots and hint ── */
 .xm__nav { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 8px; }
-.xm__dots { display: flex; gap: 4px; }
-.xm__dots button { position: relative; width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
+.xm__dots { display: flex; gap: 0; margin-block: -9px; }
+.xm__dots button { position: relative; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
 .xm__dots button::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: 24px; height: 8px; margin: -4px 0 0 -12px; border-radius: 99px;
   background: rgba(238, 241, 247, .28); transform: scaleX(.34); transition: transform .4s var(--rk-out), background .3s;
@@ -226,7 +226,7 @@
 .xm__out { margin: 16px 0 0; padding: 14px; border-radius: 14px; background: rgba(23, 24, 15, .07); color: var(--xm-paper-ink-2); font-weight: 700; text-align: center; }
 .xm__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 14px; padding-top: 12px; border-top: 1.5px dashed #d6cbb0; }
 .xm__foot > span { color: var(--xm-paper-ink-2); font-size: .8rem; line-height: 1.4; }
-.xm__more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; border: 0; background: none; color: var(--xm-paper-ink); font: 700 .88rem 'Onest', sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.xm__more { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 6px 0; border: 0; background: none; color: var(--xm-paper-ink); font: 700 .88rem 'Onest', sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ps:lang(ar) .xm__more { font-family: inherit; }
 
 /* ── The Christmas scene ── */

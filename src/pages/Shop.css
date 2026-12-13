@@ -73,7 +73,7 @@
 }
 .ps-lang--wide { min-height: 44px; padding: 0 18px; }
 .ps-toggle {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 16px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 999px; cursor: pointer; white-space: nowrap;
   border: 1.5px solid var(--ps-line); background: #fff; color: var(--ps-ink); font-size: 0.9rem; font-weight: 600;
 }
 .ps-toggle[aria-pressed="true"] { background: var(--ps-ink); border-color: var(--ps-ink); color: #fff; }
@@ -635,7 +635,7 @@
 .ps-upsell__name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; font-size: 0.8rem; font-weight: 600; line-height: 1.25; }
 .ps-upsell__price { font-size: 0.92rem; font-weight: 700; unicode-bidi: isolate; }
 .ps-upsell__tag { align-self: flex-start; padding: 3px 8px; border-radius: 999px; background: var(--ps-lime); font-size: 0.7rem; font-weight: 700; color: var(--ps-ink); }
-.ps-upsell__add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; margin-top: auto; border: 1.5px solid var(--ps-ink); border-radius: 999px; background: #fff; color: var(--ps-ink); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s, color 0.2s; }
+.ps-upsell__add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; margin-top: auto; border: 1.5px solid var(--ps-ink); border-radius: 999px; background: #fff; color: var(--ps-ink); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s, color 0.2s; }
 .ps-upsell__add:hover, .ps-upsell__add:focus-visible { background: var(--ps-ink); color: #fff; }
 @media (prefers-reduced-motion: reduce) {
   .ps-freeship, .ps-freeship__bar i { transition: none; }
