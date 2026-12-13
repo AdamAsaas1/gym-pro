@@ -18,6 +18,7 @@ import BLACKOUTS from './shop/blackouts.json';
 import PRODUCTS_AR from './shop/products-ar.json';
 import { tagLabel } from './shop/shopTags';
 import { plainText } from './shop/plainText';
+import { money } from './shop/money';
 import XmasRack from './shop/XmasRack';
 import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
@@ -167,12 +168,8 @@ function useDialog(ref, returnTo) {
 const CATEGORY_ICONS = { supplements: FlaskConical, accessories: Dumbbell, clothing: Shirt };
 
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '');
-// Amounts are isolated so they keep their order inside the other language's sentences.
-// In Arabic the Moroccan dirham is written out: "210 درهم".
-const fmt = (n) => {
-  const v = Math.round(n * 100) / 100;
-  return i18next.language === 'ar' ? `\u2067${v}\u00a0درهم\u2069` : `\u2066${v} DH\u2069`;
-};
+// Prices: "1 700 DH" / "1 700 درهم" (shop/money.js).
+const fmt = money;
 // Arabic version: product names, descriptions and option names written in Arabic
 // (shop/products-ar.json, by product id); brands stay in Latin letters as on the packs.
 const AR_OPTION = { chocolat: 'شوكولاتة', vanille: 'فانيليا', fraise: 'فراولة', bleu: 'أزرق', noir: 'أسود', rouge: 'أحمر', vert: 'أخضر', blanc: 'أبيض', orange: 'برتقالي', gris: 'رمادي', rose: 'وردي', jaune: 'أصفر' };

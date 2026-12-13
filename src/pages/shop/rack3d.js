@@ -2,7 +2,7 @@
 // Loaded on demand: the shop's first download stays light, and phones without WebGL keep the
 // flat CSS plates. Everything a scene needs comes in its `state` object; nothing is global.
 import * as THREE from 'three';
-import i18next from 'i18next';
+import { amount, currency } from './money';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -179,11 +179,11 @@ function toScreen(obj, o) {
 
 /* ---------- barbell rig: a centre shaft and two sleeves that can flex ---------- */
 export const plateKind = (price) => (price >= 500 ? 'big' : price >= 150 ? 'mid' : 'sm');
-const cur = () => (i18next.language === 'ar' ? 'درهم' : 'DH');
+const cur = currency;
 const PLATE = {
-  big: (p) => ({ big: String(p), small: cur(), lime: true, scale: 0.62, th: 0.26 }),
-  mid: (p) => ({ big: String(p), small: cur(), lime: false, scale: 0.5, th: 0.23 }),
-  sm: (p) => ({ big: String(p), small: cur(), lime: false, scale: 0.36, th: 0.21 }),
+  big: (p) => ({ big: amount(p), small: cur(), lime: true, scale: 0.62, th: 0.26 }),
+  mid: (p) => ({ big: amount(p), small: cur(), lime: false, scale: 0.5, th: 0.23 }),
+  sm: (p) => ({ big: amount(p), small: cur(), lime: false, scale: 0.36, th: 0.21 }),
 };
 function rig(sc) {
   const m = materials();

@@ -4,7 +4,7 @@
 // shop by itself when the offer ends (XMAS_END).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import i18next from 'i18next';
+import { money } from './money';
 import { ArrowRight, Hand, RotateCw, ShoppingBag } from 'lucide-react';
 import { getShopProduct } from '../../api/client';
 import { jingle, whoosh } from './fx';
@@ -19,7 +19,7 @@ const pct = (p) => Math.round((1 - p.promo / p.price) * 100);
 // Reads a cut-out photo: its proportions and where each piece (jacket, trousers) starts at the
 // top, so a peg can hold it there. Only same-origin cut-outs can be read; others keep defaults.
 // An amount in dirhams, kept in order inside the sentence ("210 درهم" in Arabic).
-const dh = (n) => (i18next.language === 'ar' ? `\u2067${n}\u00a0درهم\u2069` : `\u2066${n}\u00a0DH\u2069`);
+const dh = money;
 
 function readPhoto(src, isCut) {
   return new Promise((resolve) => {
