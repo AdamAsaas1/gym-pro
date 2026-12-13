@@ -16,6 +16,7 @@ import { clank, isMuted, onMuteChange, puff, puffAt, setMuted, whoosh } from './
 import CUTOUTS from './shop/cutouts.json';
 import BLACKOUTS from './shop/blackouts.json';
 import PRODUCTS_AR from './shop/products-ar.json';
+import { tagLabel } from './shop/shopTags';
 import XmasRack from './shop/XmasRack';
 import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
@@ -30,21 +31,23 @@ const LAST_ORDER_KEY = 'asaas_shop_last_order_v1';
 const SHOP_NAME = 'ASAASpro';
 const LANG_KEY = 'asaas_shop_lang_v1';
 const SEARCHES_KEY = 'asaas_shop_searches_v1';
-// Search shortcuts by need; each one only shows when it finds products.
+// Shortcuts by need: [key, label, tag]. Each one filters on the product tags and only shows when it finds products.
 const SEARCH_GOALS = [
-  ['proteins', 'Protéines', 'protéine'],
-  ['creatine', 'Créatine', 'créatine'],
-  ['mass', 'Prise de masse', 'prise de masse'],
-  ['preworkout', 'Pré-workout', 'pré-workout'],
-  ['aminos', 'BCAA & acides aminés', 'bcaa'],
-  ['vitamins', 'Vitamines', 'vitamine'],
-  ['omega', 'Oméga-3', 'oméga'],
-  ['collagen', 'Collagène', 'collagène'],
-  ['burner', 'Brûle-graisse', 'brûleur'],
+  ['proteins', 'Protéines', 'proteine'],
+  ['creatine', 'Créatine', 'creatine'],
+  ['mass', 'Prise de masse', 'gainer'],
+  ['preworkout', 'Pré-workout', 'pre-workout'],
+  ['aminos', 'BCAA & acides aminés', 'acides-amines'],
+  ['vitamins', 'Vitamines', 'vitamines-mineraux'],
+  ['omega', 'Oméga-3', 'omega-3'],
+  ['collagen', 'Collagène', 'collagene'],
+  ['burner', 'Brûle-graisse', 'bruleur'],
   ['gloves', 'Gants', 'gants'],
   ['belt', 'Ceinture', 'ceinture'],
   ['shaker', 'Shaker', 'shaker'],
 ];
+const hasTag = (p, tag) => !!p.tags?.includes(tag);
+const goalByTag = (tag) => SEARCH_GOALS.find((g) => g[2] === tag);
 const CITIES = [
   'Tanger', 'Casablanca', 'Rabat', 'Marrakech', 'Fès', 'Meknès', 'Agadir', 'Tétouan', 'Oujda', 'Kénitra', 'Salé',
   'Témara', 'Mohammedia', 'El Jadida', 'Nador', 'Larache', 'Asilah', 'Al Hoceima', 'Chefchaouen', 'Safi',
@@ -343,6 +346,7 @@ export default function Shop() {
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
+  const [tag, setTag] = useState(''); // sub-category picked from a shortcut (proteine, creatine…)
   const [sort, setSort] = useState('featured');
   const [onlyStock, setOnlyStock] = useState(false);
   const [onlyPromo, setOnlyPromo] = useState(false);
@@ -471,12 +475,17 @@ export default function Shop() {
   const categories = useMemo(() => [...new Set(products.map((p) => p.category).filter(Boolean))]
     .sort((a, b) => (b === 'supplements') - (a === 'supplements')), [products]);
   const catLabel = useCallback((c) => t(`shop.categories.${c}`, CATEGORY_LABELS[c] || c), [t]);
+  const goalLabel = useCallback((tg) => {
+    const g = goalByTag(tg);
+    return g ? t(`shop.goals.${g[0]}`, g[1]) : tagLabel(tg, i18n.language);
+  }, [t, i18n.language]);
   const engine = useMemo(() => createSearch(products, catLabel), [products, catLabel]);
 
   const visible = useMemo(() => {
     // With a search, the catalogue keeps only what the search finds, best matches first.
     const rank = query.trim() ? new Map(engine.search(query).map((r, i) => [r.p.id, i])) : null;
     const list = products.filter((p) => (category === 'all' || p.category === category)
+      && (!tag || hasTag(p, tag))
       && (!rank || rank.has(p.id))
       && (!onlyStock || p.in_stock)
       && (!onlyPromo || discount(p) > 0)
@@ -491,7 +500,7 @@ export default function Shop() {
         : (a, b) => (b.in_stock - a.in_stock) || ((b.category === 'supplements') - (a.category === 'supplements')) || (discount(b) > 0) - (discount(a) > 0));
     }
     return sorted;
-  }, [products, category, query, engine, onlyStock, onlyPromo, onlyFav, favs, sort]);
+  }, [products, category, tag, query, engine, onlyStock, onlyPromo, onlyFav, favs, sort]);
 
   // Packs whose products all exist and are in stock, with their full price and pack price.
   const shopPacks = useMemo(() => packs.map((pk) => {
@@ -513,9 +522,9 @@ export default function Shop() {
   // Shortcuts by goal that really find products (proteins, mass gain, creatine, pre-workout).
   const goals = useMemo(() => (products.length ? ['mass', 'proteins', 'creatine', 'preworkout', 'vitamins']
     .map((k) => SEARCH_GOALS.find((g) => g[0] === k))
-    .map((g) => ({ key: g[0], label: g[1], q: g[2], items: engine.search(g[2]).map((r) => r.p).filter((p) => p.image_url) }))
+    .map((g) => ({ key: g[0], label: g[1], tag: g[2], items: products.filter((p) => hasTag(p, g[2]) && p.image_url).sort((a, b) => b.in_stock - a.in_stock) }))
     .filter((g) => g.items.length)
-    .slice(0, 4) : []), [products, engine]);
+    .slice(0, 4) : []), [products]);
 
   const lines = useMemo(() => Object.entries(cart)
     .map(([key, qty]) => {
@@ -662,10 +671,11 @@ export default function Shop() {
     }
     return list;
   })();
-  const openCategory = (c) => { setCategory(c); setOnlyFav(false); goTo('catalogue'); };
-  const showFavs = () => { setCategory('all'); setOnlyFav(true); goTo('catalogue'); };
-  const resetFilters = () => { setCategory('all'); setQuery(''); setOnlyStock(false); setOnlyPromo(false); setOnlyFav(false); setSort('featured'); };
-  const filtersOn = category !== 'all' || query || onlyStock || onlyPromo || onlyFav || sort !== 'featured';
+  const openCategory = (c) => { setCategory(c); setTag(''); setOnlyFav(false); goTo('catalogue'); };
+  const openTag = (tg) => { setTag(tg); setQuery(''); setCategory('all'); setOnlyFav(false); goTo('catalogue'); };
+  const showFavs = () => { setCategory('all'); setTag(''); setOnlyFav(true); goTo('catalogue'); };
+  const resetFilters = () => { setCategory('all'); setTag(''); setQuery(''); setOnlyStock(false); setOnlyPromo(false); setOnlyFav(false); setSort('featured'); };
+  const filtersOn = category !== 'all' || tag || query || onlyStock || onlyPromo || onlyFav || sort !== 'featured';
 
   const cartWaText = () => {
     const rows = lines.map((l) => `• ${l.qty} × ${l.product.name}${l.variant ? ` (${l.variant.name})` : ''} — ${fmt(unitPrice(l.product) * l.qty)}`).join('\n');
@@ -768,7 +778,7 @@ export default function Shop() {
             <h2>{t('shop.goalTitleA', 'Ton objectif')}<br /><span>{t('shop.goalTitleB', 'du moment ?')}</span></h2>
             <div className="rk-goals__grid">
               {goals.map((g) => (
-                <button key={g.key} className="rk-goal" onClick={() => { rememberSearch(g.q); setQuery(g.q); setCategory('all'); setOnlyFav(false); goTo('catalogue'); whoosh(); }}>
+                <button key={g.key} className="rk-goal" onClick={() => { openTag(g.tag); whoosh(); }}>
                   <i aria-hidden="true" />
                   <ProductImage src={g.items[0].image_url} alt="" name="" category={g.items[0].category} cut />
                   <b>{t(`shop.goal.${g.key}`, g.label)}</b>
@@ -812,17 +822,17 @@ export default function Shop() {
 
         <section id="catalogue" className="ps-section">
           <div className="ps-section__head">
-            <h2>{onlyFav ? t('shop.favorites', 'Favoris') : category === 'all' ? t('shop.catalogue', 'Toute la boutique') : catLabel(category)}</h2>
+            <h2>{onlyFav ? t('shop.favorites', 'Favoris') : tag ? goalLabel(tag) : category === 'all' ? t('shop.catalogue', 'Toute la boutique') : catLabel(category)}</h2>
             <span className="ps-muted">{t('shop.nResults', '{{count}} produit(s)', { count: visible.length })}</span>
           </div>
 
           <div className="ps-toolbar">
             <div className="ps-chips" role="tablist" aria-label={t('shop.navCategories', 'Catégories')}>
-              <button role="tab" aria-selected={category === 'all' && !onlyFav} onClick={() => { setCategory('all'); setOnlyFav(false); }}>{t('shop.all', 'Tout')}</button>
+              <button role="tab" aria-selected={category === 'all' && !onlyFav && !tag} onClick={() => { setCategory('all'); setTag(''); setOnlyFav(false); }}>{t('shop.all', 'Tout')}</button>
               {categories.map((c) => (
-                <button key={c} role="tab" aria-selected={category === c && !onlyFav} onClick={() => { setCategory(c); setOnlyFav(false); }}>{catLabel(c)}</button>
+                <button key={c} role="tab" aria-selected={category === c && !onlyFav && !tag} onClick={() => { setCategory(c); setTag(''); setOnlyFav(false); }}>{catLabel(c)}</button>
               ))}
-              {favs.length > 0 && <button role="tab" aria-selected={onlyFav} onClick={() => { setOnlyFav(true); setCategory('all'); }}><Heart size={14} /> {t('shop.favorites', 'Favoris')} ({favs.length})</button>}
+              {favs.length > 0 && <button role="tab" aria-selected={onlyFav} onClick={() => { setOnlyFav(true); setTag(''); setCategory('all'); }}><Heart size={14} /> {t('shop.favorites', 'Favoris')} ({favs.length})</button>}
             </div>
             <div className="ps-filters">
               <label className="ps-sort">
@@ -837,6 +847,7 @@ export default function Shop() {
               </label>
               <button className="ps-toggle" aria-pressed={onlyStock} onClick={() => setOnlyStock((v) => !v)}>{onlyStock && <Check size={15} />} {t('shop.inStockOnly', 'En stock')}</button>
               <button className="ps-toggle" aria-pressed={onlyPromo} onClick={() => setOnlyPromo((v) => !v)}>{onlyPromo && <Check size={15} />} {t('shop.promoOnly', 'En promo')}</button>
+              {tag && <button className="ps-toggle is-query" onClick={() => setTag('')}>{goalLabel(tag)} <X size={14} /></button>}
               {query && <button className="ps-toggle is-query" onClick={() => setQuery('')}>« {query} » <X size={14} /></button>}
               {filtersOn && <button className="ps-link" onClick={resetFilters}>{t('shop.reset', 'Réinitialiser')}</button>}
             </div>
@@ -1017,8 +1028,9 @@ export default function Shop() {
           initial={query}
           onClose={() => setSearchOpen(false)}
           onPick={(p, q, v) => { rememberSearch(q); setSearchOpen(false); openProduct(p, v?.id); }}
-          onSubmit={(q) => { rememberSearch(q); setQuery(q); setCategory('all'); setOnlyFav(false); goTo('catalogue'); }}
+          onSubmit={(q) => { rememberSearch(q); setQuery(q); setTag(''); setCategory('all'); setOnlyFav(false); goTo('catalogue'); }}
           onCategory={openCategory}
+          onTag={(tg) => { setSearchOpen(false); openTag(tg); }}
           onAdd={(p, el, q) => { rememberSearch(q); add(p, 1, el); }}
         />
       )}
@@ -1340,7 +1352,7 @@ function AlertSheet({ product, variant, similar, onClose, onOpen }) {
 
 // Search sheet: smart results as you type (typos, synonyms, flavours, Arabic), highlighted matches,
 // quick add, filters by category, recent searches, shortcuts by need, and a way out when nothing is found.
-function SearchOverlay({ engine, products, catLabel, categories, onSale, recentProducts, searches, onForget, wa, initial, onClose, onPick, onSubmit, onCategory, onAdd }) {
+function SearchOverlay({ engine, products, catLabel, categories, onSale, recentProducts, searches, onForget, wa, initial, onClose, onPick, onSubmit, onCategory, onTag, onAdd }) {
   const { t } = useTranslation();
   const [q, setQ] = useState(initial || '');
   const [tab, setTab] = useState('all');
@@ -1356,8 +1368,8 @@ function SearchOverlay({ engine, products, catLabel, categories, onSale, recentP
   const results = useMemo(() => (typed ? engine.search(typed) : []), [engine, typed]);
   const suggestion = useMemo(() => (typed && !results.length ? engine.suggest(typed) : null), [engine, typed, results.length]);
   const goals = useMemo(() => SEARCH_GOALS
-    .map(([key, label, query]) => ({ key, label: t(`shop.goals.${key}`, label), query, count: engine.search(query).length }))
-    .filter((g) => g.count > 0), [engine, t]);
+    .map(([key, label, tag]) => ({ key, label: t(`shop.goals.${key}`, label), tag, count: products.filter((p) => hasTag(p, tag)).length }))
+    .filter((g) => g.count > 0), [products, t]);
   const catCounts = useMemo(() => Object.fromEntries(categories.map((c) => [c, products.filter((p) => p.category === c).length])), [categories, products]);
 
   const resultCats = [...new Set(results.map((r) => r.p.category).filter(Boolean))];
@@ -1437,7 +1449,7 @@ function SearchOverlay({ engine, products, catLabel, categories, onSale, recentP
                 <section className="ps-search__sec">
                   <h3>{t('shop.byNeed', 'Recherches par besoin')}</h3>
                   <div className="ps-search__chips">
-                    {goals.map((g) => <button key={g.key} className="ps-chip" onClick={() => fill(g.query)}>{g.label} <span>{g.count}</span></button>)}
+                    {goals.map((g) => <button key={g.key} className="ps-chip" onClick={() => onTag(g.tag)}>{g.label} <span>{g.count}</span></button>)}
                   </div>
                 </section>
               )}
@@ -1493,7 +1505,7 @@ function SearchOverlay({ engine, products, catLabel, categories, onSale, recentP
               )}
               {goals.length > 0 && (
                 <div className="ps-search__chips ps-search__chips--center">
-                  {goals.slice(0, 6).map((g) => <button key={g.key} className="ps-chip" onClick={() => fill(g.query)}>{g.label}</button>)}
+                  {goals.slice(0, 6).map((g) => <button key={g.key} className="ps-chip" onClick={() => onTag(g.tag)}>{g.label}</button>)}
                 </div>
               )}
               {wa && (

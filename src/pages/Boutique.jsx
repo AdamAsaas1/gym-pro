@@ -10,6 +10,7 @@ import OrdersPanel from '../components/OrdersPanel';
 import ShopFollowUps from '../components/ShopFollowUps';
 import ShopPacksPromos from '../components/ShopPacksPromos';
 import { useGym } from '../context/GymContext';
+import { SHOP_TAGS } from './shop/shopTags';
 import './Boutique.css';
 
 const EMPTY_PRODUCT = {
@@ -20,6 +21,7 @@ const EMPTY_PRODUCT = {
   category: '',
   image_url: '',
   promo: '',
+  tags: [],
   variants: []
 };
 
@@ -164,6 +166,7 @@ function ProductForm({ initial, onSave, onClose }) {
       image_url: images.length ? JSON.stringify(images) : '',
       price,
       promo: promo > 0 ? promo : null,
+      tags: form.tags || [],
       stock: useVariants ? variantsTotal : parseInt(form.stock, 10),
       // Always sent: an empty list removes the flavours of a product that had some.
       variants: useVariants ? variants.map((v) => {
@@ -242,6 +245,25 @@ function ProductForm({ initial, onSave, onClose }) {
             <input className="pform__mt" value={form.category || ''} maxLength={50} onChange={(e) => set('category', e.target.value)} placeholder={t('store.form.otherCategoryPh', 'Nom de la catégorie')} aria-label={t('store.form.otherCategoryPh', 'Nom de la catégorie')} />
           )}
         </div>
+        {(() => {
+          const chosen = form.tags || [];
+          const offered = SHOP_TAGS.filter((tg) => !form.category || tg.category === form.category || chosen.includes(tg.slug));
+          if (!offered.length) return null;
+          const toggle = (slug) => set('tags', chosen.includes(slug) ? chosen.filter((x) => x !== slug) : [...chosen, slug]);
+          return (
+            <fieldset className="form-group pform__tags">
+              <legend>{t('store.form.tags', 'Sous-catégories (raccourcis et recherche de la boutique)')}</legend>
+              <div className="pform__tagrow">
+                {offered.map((tg) => (
+                  <label key={tg.slug} className={`pform__tag${chosen.includes(tg.slug) ? ' is-on' : ''}`}>
+                    <input type="checkbox" checked={chosen.includes(tg.slug)} onChange={() => toggle(tg.slug)} />
+                    {tg.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          );
+        })()}
         <div className="form-group">
           <label htmlFor="pf-desc">{t('store.form.description', 'Description')}</label>
           <textarea id="pf-desc" rows={3} maxLength={DESCRIPTION_MAX} value={form.description || ''} onChange={(e) => set('description', e.target.value)} placeholder={t('store.form.descriptionPh', 'Ex : 24 g de protéines par dose, 74 doses, goût chocolat…')} />

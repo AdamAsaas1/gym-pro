@@ -516,3 +516,11 @@
 @media (max-width: 560px) { .pform__actions .btn { flex: 1; min-width: 0; } }
 
 :lang(ar) .pform .form-group label, :lang(ar) .pform__vhead span { letter-spacing: 0; text-transform: none; }
+
+/* Sub-category tags in the product form */
+.pform__tags { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pform__tags legend { font-size: .85rem; font-weight: 600; margin-bottom: 8px; padding: 0; }
+.pform__tagrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.pform__tag { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--clr-border, #d0d5dd); border-radius: 999px; font-size: .85rem; cursor: pointer; user-select: none; }
+.pform__tag input { margin: 0; accent-color: var(--clr-primary, #6366f1); }
+.pform__tag.is-on { border-color: var(--clr-primary, #6366f1); background: color-mix(in srgb, var(--clr-primary, #6366f1) 12%, transparent); font-weight: 600; }
