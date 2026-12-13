@@ -637,9 +637,11 @@ export default function Shop() {
       && (!onlyPromo || discount(p) > 0)
       && (!onlyFav || favs.includes(p.id)));
     const sorted = [...list];
-    if (sort === 'price-asc') sorted.sort((a, b) => unitPrice(a) - unitPrice(b));
-    if (sort === 'price-desc') sorted.sort((a, b) => unitPrice(b) - unitPrice(a));
-    if (sort === 'discount') sorted.sort((a, b) => discount(b) - discount(a));
+    // Price and discount sorts keep sold-out products at the end.
+    const stockFirst = (a, b) => b.in_stock - a.in_stock;
+    if (sort === 'price-asc') sorted.sort((a, b) => stockFirst(a, b) || unitPrice(a) - unitPrice(b));
+    if (sort === 'price-desc') sorted.sort((a, b) => stockFirst(a, b) || unitPrice(b) - unitPrice(a));
+    if (sort === 'discount') sorted.sort((a, b) => stockFirst(a, b) || discount(b) - discount(a));
     if (sort === 'featured') {
       sorted.sort(rank
         ? (a, b) => rank.get(a.id) - rank.get(b.id)
