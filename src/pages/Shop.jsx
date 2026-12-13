@@ -192,6 +192,22 @@ const placeName = (c) => (i18next.language === 'ar' && AR_PLACE[c]) || c;
 const unitPrice = (p) => (p.promo && p.promo > 0 && p.promo < p.price ? p.promo : p.price);
 const discount = (p) => (p.promo > 0 && p.promo < p.price ? Math.round((1 - p.promo / p.price) * 100) : 0);
 // Dates in the shop's language (the browser's own locale may differ).
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// "17 mars", or "17 mars 2028" when the day is more than about 11 months away.
+const longDay = (d) => d.toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR',
+  { day: 'numeric', month: 'long', ...((d - Date.now()) / 864e5 > 330 ? { year: 'numeric' } : {}) });
+// The checkout's reminder sentence: when, for which product, for how many tubs.
+const remindText = (t, tubs, day, days) => {
+  const first = tubs[0];
+  const name = first.product.name.replace(/\s*\(\d+\s*(?:doses?|جرعة)\)\s*$/i, '');
+  const when = days >= 60
+    ? t('shop.remindInMonths', { count: Math.round(days / 30.4), defaultValue: 'dans environ {{count}} mois' })
+    : t('shop.remindInDays', { count: days, defaultValue: 'dans {{count}} jours', defaultValue_one: 'dans {{count}} jour' });
+  const main = first.qty > 1
+    ? t('shop.remindSubQty', 'Un WhatsApp vers le {{day}} ({{when}}) pour vos {{qty}} pots : {{name}}, {{n}} doses en tout.', { day: longDay(day), when, qty: first.qty, name, n: first.product.doses * first.qty })
+    : t('shop.remindSub2', 'Un WhatsApp vers le {{day}} ({{when}}) pour {{name}} ({{n}} doses).', { day: longDay(day), when, name, n: first.product.doses });
+  return tubs.length > 1 ? `${main} ${t('shop.remindFirst', 'C’est le produit de votre panier qui se termine en premier.')}` : main;
+};
 const shopDate = (iso, opts) => new Date(`${iso}T12:00`).toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', opts);
 const safeRead = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const safeWrite = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
@@ -2044,8 +2060,10 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
   const [submitError, setSubmitError] = useState('');
   // "Remind me before my tub runs out": offered when a product says how many doses it holds.
   const tubs = lines.filter((l) => l.product.doses > 0).sort((a, b) => a.product.doses * a.qty - b.product.doses * b.qty);
-  const [openedAt] = useState(() => Date.now());
-  const remindDay = tubs.length ? new Date(openedAt + Math.max(1, tubs[0].product.doses * tubs[0].qty - 5) * 86400000) : null;
+  const [openedAt] = useState(() => new Date());
+  // Same rule as the server: every tub of the product that runs out first, minus 5 days; calendar days.
+  const remindDays = tubs.length ? Math.max(1, tubs[0].product.doses * tubs[0].qty - 5) : 0;
+  const remindDay = tubs.length ? new Date(openedAt.getFullYear(), openedAt.getMonth(), openedAt.getDate() + remindDays) : null;
   const [remind, setRemind] = useState(false);
   useEscape(onBack);
 
@@ -2100,6 +2118,7 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
         website: form.website,
         items: lines.map((l) => ({ product_id: l.product.id, quantity: l.qty, ...(l.variant ? { variant_id: l.variant.id } : {}) })),
         remind: remind && !!remindDay,
+        remind_on: remind && remindDay ? isoDay(remindDay) : null, // the day shown here is the day saved
       });
       onDone(res, form.phone);
     } catch (err) {
@@ -2203,7 +2222,7 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
           <button type="button" className={`rk-remind${remind ? ' is-on' : ''}`} onClick={() => setRemind((v) => !v)}
             role="switch" aria-checked={remind} aria-labelledby="remind-title" aria-describedby="remind-sub">
             <span className="rk-remind__cal" aria-hidden="true"><b>{remindDay.getDate()}</b></span>
-            <span className="rk-remind__txt"><b id="remind-title">{t('shop.remindTitle', 'Rappel avant la fin de votre pot')}</b><small id="remind-sub">{t('shop.remindSub', 'Un WhatsApp vers le {{day}} pour {{name}} ({{n}} doses).', { day: remindDay.toLocaleDateString(i18next.language === 'ar' ? 'ar-MA' : 'fr-FR', { day: 'numeric', month: 'long' }), name: tubs[0].product.name.replace(/\s*\(\d+\s*(?:doses?|جرعة)\)\s*$/i, ''), n: tubs[0].product.doses })}</small></span>
+            <span className="rk-remind__txt"><b id="remind-title">{t('shop.remindTitle', 'Rappel avant la fin de votre pot')}</b><small id="remind-sub">{remindText(t, tubs, remindDay, remindDays)}</small></span>
             <span className="rk-remind__sw" aria-hidden="true" />
           </button>
         )}
@@ -2281,7 +2300,7 @@ function DonePanel({ order, info, onClose, onTrack }) {
         </div>
         {order.remind_on && (
           <div className="rk-rdone"><span className="rk-rdone__page" aria-hidden="true"><small>{shopDate(order.remind_on, { month: 'short' })}</small><b>{new Date(`${order.remind_on}T12:00`).getDate()}</b></span>
-            <p><b>{t('shop.remindDone', 'Rappel programmé')}</b><span>{t('shop.remindDoneSub', 'On vous écrit sur WhatsApp vers le {{day}}, avant la fin de votre pot.', { day: shopDate(order.remind_on, { day: 'numeric', month: 'long' }) })}</span></p></div>
+            <p><b>{t('shop.remindDone', 'Rappel programmé')}</b><span>{t('shop.remindDoneSub', 'On vous écrit sur WhatsApp vers le {{day}}, avant la fin de votre pot.', { day: longDay(new Date(`${order.remind_on}T12:00`)) })}</span></p></div>
         )}
         <p className="ps-hint"><Phone size={15} /> {pickup
           ? t('shop.nextPickup', 'Nous vous appelons dès que votre commande est prête à la salle.')

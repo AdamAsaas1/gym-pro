@@ -1303,6 +1303,21 @@
     "nfPageText": "هذا العنوان غير موجود أو لم يعد متاحاً: ربما الرابط قديم أو منسوخ بشكل خاطئ.",
     "nfProduct": "هذا المنتج لم يعد متوفراً في المتجر",
     "nfProductText": "ربما تمت إزالته أو تغيير اسمه. ابحث عنه، أو تصفّح باقي المتجر في الأسفل.",
-    "nfShop": "تصفّح المتجر"
+    "nfShop": "تصفّح المتجر",
+    "remindSubQty": "رسالة واتساب حوالي {{day}} ({{when}}) بخصوص علبك الـ{{qty}}: {{name}}، {{n}} جرعة في المجموع.",
+    "remindSub2": "رسالة واتساب حوالي {{day}} ({{when}}) بخصوص {{name}} ({{n}} جرعة).",
+    "remindFirst": "هذا هو المنتج الذي سينفد أولاً من سلتك.",
+    "remindInMonths_one": "بعد حوالي شهر",
+    "remindInMonths_two": "بعد حوالي شهرين",
+    "remindInMonths_few": "بعد حوالي {{count}} أشهر",
+    "remindInMonths_many": "بعد حوالي {{count}} شهراً",
+    "remindInMonths_other": "بعد حوالي {{count}} شهر",
+    "remindInMonths_zero": "قريباً",
+    "remindInDays_one": "بعد يوم واحد",
+    "remindInDays_two": "بعد يومين",
+    "remindInDays_few": "بعد {{count}} أيام",
+    "remindInDays_many": "بعد {{count}} يوماً",
+    "remindInDays_other": "بعد {{count}} يوم",
+    "remindInDays_zero": "اليوم"
   }
 }
