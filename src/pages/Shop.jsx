@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ShoppingBag, Plus, Minus, X, Search, Truck, Store, Phone, MessageCircle, Instagram, Trash2, ChevronLeft, ArrowRight,
   Menu, MapPin, Heart, Share2, Check, Wallet, Dumbbell, Shirt, FlaskConical, LayoutGrid, Package, SlidersHorizontal, Clock3,
-  ChevronRight, SearchX, CornerDownLeft, Gift, Volume2, VolumeX, RotateCw,
+  ChevronRight, SearchX, CornerDownLeft, Gift, Volume2, VolumeX, RotateCw, Navigation,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
-import { getShopInfo, getShopProducts, takeShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
-import { SHOP_ORIGIN, langFromPath, linkedProductId, productLink, productPath, queryWithoutProduct, shopBase, unknownShopPath } from './shopUrls';
+import { getShopInfo, getShopLegal, getShopProducts, takeShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
+import { SHOP_ORIGIN, LEGAL_SLUGS, langFromPath, legalLabel, legalPath, legalSlug, linkedProductId, productLink, productPath, queryWithoutProduct, shopBase, unknownShopPath } from './shopUrls';
 import { createSearch, fold, highlight } from './shopSearch';
 import { CartBar, HeroPlate } from './shop/RackParts';
 import { usePlateImages } from './shop/rackHooks';
@@ -21,6 +21,7 @@ import { plainText } from './shop/plainText';
 import { money } from './shop/money';
 import XmasRack from './shop/XmasRack';
 import ShopMissing from './shop/ShopMissing';
+import ShopLegal from './shop/ShopLegal';
 import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
 import './ShopRack.css';
@@ -259,6 +260,16 @@ const waNumber = (phone) => {
   if (d.startsWith('0') && d.length === 10) return `212${d.slice(1)}`;
   return d;
 };
+// "212665088199" -> "+212 6 65 08 81 99", the way a Moroccan mobile number is read.
+const phoneText = (number) => (/^2126\d{8}$|^2127\d{8}$|^2125\d{8}$/.test(number || '')
+  ? `+212 ${number[3]} ${number.slice(4).match(/../g).join(' ')}` : number ? `+${number}` : '');
+// The gym's hours from the API ({days: ['Monday', …], opens, closes}): "lundi – samedi : 07:00 – 23:00".
+const DAY_INDEX = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 0 };
+const dayName = (day, lang) => new Date(2024, 0, 7 + DAY_INDEX[day]).toLocaleDateString(lang === 'ar' ? 'ar-MA' : 'fr-FR', { weekday: 'long' });
+const hoursLine = (h, lang) => {
+  const days = h.days.length > 2 ? `${dayName(h.days[0], lang)} – ${dayName(h.days[h.days.length - 1], lang)}` : h.days.map((d) => dayName(d, lang)).join(', ');
+  return `${days} : ${h.opens} – ${h.closes}`;
+};
 const waLink = (number, text) => `https://wa.me/${number}?text=${encodeURIComponent(plainText(text))}`;
 
 function useEscape(onClose) {
@@ -365,18 +376,20 @@ const blackUrl = (src) => {
 
 // Product photo; without one, a quiet frame with the category mark and the product's name.
 // With `cut`, the cut-out version is shown on the dark page; a photo without one keeps its own
-// background inside a light label.
-function ProductImage({ src, alt, name, category, cut }) {
+// background inside a light label. `priority`: the hero's photo, the page's largest paint (LCP),
+// fetched first and never lazily (the server also preloads it, see shop_pages.py _hero_preload).
+function ProductImage({ src, alt, name, category, cut, priority = false }) {
   const [broken, setBroken] = useState(false);
   const [raw, setRaw] = useState(false);
   const [plain, setPlain] = useState(false); // the black-background file failed: show the photo itself
   const cutSrc = cut && !raw ? cutUrl(src) : null;
   const rawSrc = (!plain && blackUrl(src)) || src;
   const onRawError = () => (rawSrc !== src ? setPlain(true) : setBroken(true));
+  const load = priority ? { loading: 'eager', fetchPriority: 'high' } : { loading: 'lazy', decoding: 'async' };
   if (src && !broken && cut) {
     return cutSrc
-      ? <img className="is-cut" src={cutSrc} alt={alt} loading="lazy" decoding="async" onError={() => setRaw(true)} />
-      : <img className="is-raw" src={rawSrc} alt={alt} loading="lazy" decoding="async" onError={onRawError} />;
+      ? <img className="is-cut" src={cutSrc} alt={alt} {...load} onError={() => setRaw(true)} />
+      : <img className="is-raw" src={rawSrc} alt={alt} {...load} onError={onRawError} />;
   }
   if (!src || broken) {
     const Icon = CATEGORY_ICONS[category] || Package;
@@ -478,6 +491,10 @@ export default function Shop() {
   const [fetched, setFetched] = useState(false); // the fresh catalogue arrived (not only the saved copy)
   // 404: 'page' for an unknown address under /shop, 'product' for a product no longer online.
   const [missing, setMissing] = useState(() => (unknownShopPath(window.location.pathname) ? 'page' : null));
+  // A legal page (/shop/conditions-de-vente…) shown instead of the catalogue, and its text.
+  const [legal, setLegal] = useState(() => legalSlug(window.location.pathname));
+  const [legalDoc, setLegalDoc] = useState(null);
+  const [legalFailed, setLegalFailed] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [startFilters] = useState(() => readFilters(window.location.search));
   const [category, setCategory] = useState(startFilters.category);
@@ -515,7 +532,7 @@ export default function Shop() {
   usePlateImages();
   // The shop's title, sent by the server with /shop ("Compléments alimentaires… | ASAASpro").
   // Arriving on a product page, the server sent that product's title instead.
-  const pageTitle = useRef(linkedProductId(window.location) == null && !unknownShopPath(window.location.pathname) && document.title.includes('|')
+  const pageTitle = useRef(linkedProductId(window.location) == null && !unknownShopPath(window.location.pathname) && !legalSlug(window.location.pathname) && document.title.includes('|')
     ? { lang: langFromPath(window.location.pathname), title: document.title } : null);
 
   const loadProducts = (first = false) => (first ? takeShopProducts() : getShopProducts())
@@ -609,14 +626,14 @@ export default function Shop() {
   // while a sheet's history entry is being removed waits for it.
   const filtersSynced = useRef(false);
   const missingRef = useRef(missing);
-  missingRef.current = missing;
+  missingRef.current = missing || legal;
   useEffect(() => {
     const next = filtersSearch(window.location.search, { category, tag, sort, query });
     const first = !filtersSynced.current;
     filtersSynced.current = true;
     if (next === window.location.search) return;
     const url = `${!first && missingRef.current ? shopBase() : window.location.pathname}${next}`;
-    if (!first && missingRef.current) setMissing(null);
+    if (!first && missingRef.current) { setMissing(null); setLegal(null); }
     if (first) window.history.replaceState(window.history.state, '', url);
     else if (overlayBack.current) pendingFilters.current = url;
     else window.history.pushState({ shopFilters: true }, '', url);
@@ -630,6 +647,7 @@ export default function Shop() {
         return;
       }
       if (window.history.state?.shopOverlay) return;
+      setLegal(legalSlug(window.location.pathname));
       const f = readFilters(window.location.search);
       setCategory(f.category); setTag(f.tag); setSort(f.sort); setQuery(f.query);
     };
@@ -639,9 +657,9 @@ export default function Shop() {
   // While a product is open the address is its own page, ready to copy or share.
   useEffect(() => {
     if (!window.history.state?.shopOverlay) return;
-    const path = detail ? productPath(detail) : shopBase();
+    const path = detail ? productPath(detail) : legal ? legalPath(legal) : shopBase();
     if (window.location.pathname !== path) window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
-  }, [detail, overlayOpen]);
+  }, [detail, overlayOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
   const categories = useMemo(() => [...new Set(products.map((p) => p.category).filter(Boolean))]
@@ -651,11 +669,22 @@ export default function Shop() {
     const lang = i18n.language === 'ar' ? 'ar' : 'fr';
     const shopTitle = pageTitle.current?.lang === lang ? pageTitle.current.title : (lang === 'ar' ? shopTitleAr(categories) : shopTitleFor(categories));
     const missingTitle = missing === 'product' ? t('shop.nfProduct', 'Ce produit n’est plus en ligne') : t('shop.nfPage', 'Page introuvable');
-    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : missing ? `${missingTitle} | ${SHOP_NAME}` : shopTitle;
-    setCanonical(detail ? productLink(detail) : `${SHOP_ORIGIN}${shopBase()}`);
+    const legalTitle = legal && `${legalDoc?.title || legalLabel(t, legal)} | ${SHOP_NAME}`;
+    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : missing ? `${missingTitle} | ${SHOP_NAME}` : legal ? legalTitle : shopTitle;
+    setCanonical(detail ? productLink(detail) : `${SHOP_ORIGIN}${legal ? legalPath(legal) : shopBase()}`);
     setNoindex(!!missing && !detail);
     document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove()); // the server's, for the page it sent
-  }, [detail, categories, i18n.language, missing, t]);
+  }, [detail, categories, i18n.language, missing, legal, legalDoc, t]);
+  // The legal page's text, again when the language changes.
+  useEffect(() => {
+    if (!legal) return undefined;
+    let live = true;
+    setLegalDoc(null); setLegalFailed(false);
+    getShopLegal(legal, i18n.language === 'ar' ? 'ar' : 'fr')
+      .then((doc) => { if (live) setLegalDoc(doc); })
+      .catch(() => { if (live) setLegalFailed(true); });
+    return () => { live = false; };
+  }, [legal, i18n.language]);
   const catLabel = useCallback((c) => t(`shop.categories.${c}`, CATEGORY_LABELS[c] || c), [t]);
   const goalLabel = useCallback((tg) => {
     const g = goalByTag(tg);
@@ -723,16 +752,52 @@ export default function Shop() {
     .filter((l) => l.product && l.qty > 0), [cart, byId, photos]);
   const count = lines.reduce((s, l) => s + l.qty, 0);
   const deal = useMemo(() => packDiscount(packs, lines), [packs, lines]);
+  // It waits until the visitor has scrolled past the hero (it used to cover the hero's "Charger"),
+  // and steps aside while a button, link or field is under it.
+  const [wbBlocked, setWbBlocked] = useState(false);
   useEffect(() => {
     if (welcomed.current || !products.length) return undefined;
     welcomed.current = true;
     let seen = false; try { seen = sessionStorage.getItem('asaas_shop_welcomed') === '1'; } catch { /* private mode */ }
     if (!lines.length || seen) return undefined;
-    try { sessionStorage.setItem('asaas_shop_welcomed', '1'); } catch { /* private mode */ }
-    const show = setTimeout(() => setWelcome(true), 2600); // silent: no sound without a tap from the visitor
-    const hide = setTimeout(() => setWelcome(false), 11000);
-    return () => { clearTimeout(show); clearTimeout(hide); };
+    let hide = 0;
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      const hero = document.querySelector('.rk-hero');
+      if (hero && hero.getBoundingClientRect().bottom > 64) return; // the hero is still on screen
+      window.removeEventListener('scroll', onScroll);
+      try { sessionStorage.setItem('asaas_shop_welcomed', '1'); } catch { /* private mode */ }
+      setWelcome(true); // silent: no sound without a tap from the visitor
+      hide = setTimeout(() => setWelcome(false), 9000);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(look); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); if (frame) cancelAnimationFrame(frame); clearTimeout(hide); };
   }, [products.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!welcome) return undefined;
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      // Where the banner sits once shown (fixed, bottom centre; its size does not depend on the slide).
+      const wb = document.querySelector('.rk-wb');
+      if (!wb) return;
+      const w = wb.offsetWidth; const h = wb.offsetHeight;
+      const left = (window.innerWidth - w) / 2; const bottom = window.innerHeight - 14;
+      const under = (el) => !el.closest('.rk-wb, .ps-wafab') && el.closest('button, a[href], input, select, textarea, [role="button"], [role="slider"]');
+      let blocked = false;
+      for (let y = bottom - 4; y > bottom - h - 6 && !blocked; y -= 14) {
+        for (let x = left + 4; x < left + w && !blocked; x += 18) blocked = document.elementsFromPoint(x, y).some(under);
+      }
+      setWbBlocked(blocked);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(look); };
+    look();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); if (frame) cancelAnimationFrame(frame); };
+  }, [welcome]);
   const subtotal = lines.reduce((s, l) => s + unitPrice(l.product) * l.qty, 0);
 
   const setQty = (id, qty) => setCart((c) => {
@@ -821,11 +886,24 @@ export default function Shop() {
   const wa = waNumber(info?.whatsapp);
   const city = placeName(info?.local_city || 'Tanger');
   const isAr = i18n.language === 'ar';
+  // Legal pages open in place (a normal click); Ctrl-click or a new tab keeps the browser's way.
+  const openLegal = (e, slug) => {
+    if (e && !plainClick(e)) return;
+    e?.preventDefault();
+    setMenuOpen(false); setMissing(null); setLegal(slug);
+    window.history.pushState({ shopLegal: true }, '', legalPath(slug));
+    window.scrollTo({ top: 0 });
+  };
+  const leaveLegal = () => {
+    setLegal(null);
+    window.history.pushState({ shopFilters: true }, '', `${shopBase()}${window.location.search}`);
+  };
   const switchLang = () => { const next = isAr ? 'fr' : 'ar'; i18n.changeLanguage(next); safeWrite(LANG_KEY, next); moveToLang(next); };
 
   const goTo = (id) => {
     setMenuOpen(false);
     setSearchOpen(false);
+    if (legal && id !== 'contact') leaveLegal();
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' }), 60);
   };
   // Stories: promotions, then the goals, then delivery and payment.
@@ -872,7 +950,7 @@ export default function Shop() {
   });
 
   // The cart reminder steps aside for open sheets and for toasts (both use the bottom of the screen).
-  const welcomeOn = welcome && !overlayOpen && !toast;
+  const welcomeOn = welcome && !wbBlocked && !overlayOpen && !toast;
   const navLinks = [
     ['catalogue', t('shop.navShop', 'Boutique')],
     onSale.length > 0 && ['promos', t('shop.navPromos', 'Promotions')],
@@ -919,6 +997,10 @@ export default function Shop() {
       </div>
 
       <main>
+        {legal ? (
+          <ShopLegal slug={legal} doc={legalDoc} failed={legalFailed} onOpen={openLegal}
+            onShop={() => { leaveLegal(); window.scrollTo({ top: 0 }); }} />
+        ) : <>
         {missing ? (
           <ShopMissing
             kind={missing}
@@ -1083,6 +1165,7 @@ export default function Shop() {
             {wa && <a className="ps-btn ps-btn--wa" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer"><MessageCircle size={18} /> {t('shop.aboutCtaWa', 'Nous écrire sur WhatsApp')}</a>}
           </div>
         </section>
+        </>}
       </main>
 
       <footer id="contact" className="ps-footer">
@@ -1109,12 +1192,25 @@ export default function Shop() {
           </div>
           <div className="ps-footer__col">
             <h3>{t('shop.navContact', 'Contact')}</h3>
-            {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer"><MessageCircle size={17} /> <span dir="ltr">{info.whatsapp}</span></a>}
+            {wa && <a href={`tel:+${wa}`}><Phone size={17} /> <span dir="ltr">{phoneText(wa)}</span></a>}
+            {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer"><MessageCircle size={17} /> WhatsApp</a>}
             {info?.instagram_url && <a href={info.instagram_url} target="_blank" rel="noreferrer"><Instagram size={17} /> Instagram</a>}
-            <p><MapPin size={17} /> {gymName}, {city}</p>
+          </div>
+          <div className="ps-footer__col ps-footer__visit">
+            <h3>{t('shop.visitTitle', 'La salle')}</h3>
+            <address><MapPin size={17} aria-hidden="true" /> <span>{(isAr ? info?.address_ar : info?.address) || `${gymName}, ${city}`}</span></address>
+            {info?.maps_url && <a className="ps-footer__route" href={info.maps_url} target="_blank" rel="noreferrer"><Navigation size={17} aria-hidden="true" /> {t('shop.route', 'Itinéraire')}</a>}
+            {info?.hours?.length > 0 && (
+              <p className="ps-footer__hours"><Clock3 size={17} aria-hidden="true" /> <span>{info.hours.map((h) => <span key={h.days.join()}>{hoursLine(h, i18n.language)}</span>)}</span></p>
+            )}
           </div>
         </div>
-        <p className="ps-footer__legal">© {new Date().getFullYear()} {SHOP_NAME}</p>
+        <div className="ps-footer__legal">
+          <span>© {new Date().getFullYear()} {SHOP_NAME}</span>
+          <nav aria-label={t('shop.legalTitle', 'Informations')}>
+            {LEGAL_SLUGS.map((slug) => <a key={slug} href={legalPath(slug)} onClick={(e) => openLegal(e, slug)}>{legalLabel(t, slug)}</a>)}
+          </nav>
+        </div>
       </footer>
 
       {wa && !overlayOpen && (
@@ -1432,7 +1528,7 @@ function RackHero({ items, gymName, city, wa, demoted, onOpen, onAdd, onShop }) 
       <span className="rk-hero__floor" aria-hidden="true" />
       {p && (
         <button ref={prodRef} key={p.id} className="rk-hero__prod" onClick={() => onOpen(p)} aria-label={p.name}>
-          <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut />
+          <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut priority />
         </button>
       )}
       {p && (
@@ -2247,6 +2343,10 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
         <button type="submit" className="ps-btn ps-btn--dark ps-btn--block" disabled={sending}>
           {sending ? t('shop.sending', 'Envoi…') : t('shop.confirmOrder', 'Confirmer la commande')}
         </button>
+        <p className="ps-hint rk-agree">
+          {t('shop.agree', 'En commandant, vous acceptez nos')}{' '}
+          <a href={legalPath('conditions-de-vente')} target="_blank" rel="noopener">{t('shop.agreeLink', 'conditions de vente')}</a>.
+        </p>
         <p className="ps-hint"><Phone size={14} /> {t('shop.callHint', 'Nous vous appelons pour confirmer avant l’envoi.')}</p>
       </div>
     </form>

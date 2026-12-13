@@ -10,14 +10,14 @@ export function Tree({ className = '' }) {
   return (
     <span className={`xm-tree ${className}`} aria-hidden="true">
       <img src="/xmas/tree.webp" width="600" height="951" alt="" decoding="async" draggable="false" />
-      <img className="xm-tree__tw is-a" src="/xmas/tree-lights-a.webp" width="600" height="951" alt="" decoding="async" draggable="false" />
-      <img className="xm-tree__tw is-b" src="/xmas/tree-lights-b.webp" width="600" height="951" alt="" decoding="async" draggable="false" />
+      <img className="xm-tree__tw is-a" src="/xmas/tree-lights-a.webp" width="600" height="951" alt="" loading="lazy" decoding="async" draggable="false" />
+      <img className="xm-tree__tw is-b" src="/xmas/tree-lights-b.webp" width="600" height="951" alt="" loading="lazy" decoding="async" draggable="false" />
     </span>
   );
 }
 
 export function Snowman({ className = '' }) {
-  return <img className={`xm-snowman ${className}`} src="/xmas/snowman.webp" width="480" height="599" alt="" decoding="async" draggable="false" aria-hidden="true" />;
+  return <img className={`xm-snowman ${className}`} src="/xmas/snowman.webp" width="480" height="599" alt="" loading="lazy" decoding="async" draggable="false" aria-hidden="true" />;
 }
 
 export function SantaHat() {

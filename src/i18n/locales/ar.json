@@ -1319,6 +1319,17 @@
     "remindInDays_many": "بعد {{count}} يوماً",
     "remindInDays_other": "بعد {{count}} يوم",
     "remindInDays_zero": "اليوم",
-    "nfWhatsapp": "راسلنا على واتساب"
+    "nfWhatsapp": "راسلنا على واتساب",
+    "legalTerms": "شروط البيع",
+    "legalReturns": "الإرجاع والاستبدال",
+    "legalPrivacy": "سياسة الخصوصية",
+    "legalBack": "العودة إلى المتجر",
+    "legalUpdated": "آخر تحديث: {{day}}",
+    "legalError": "تعذّر تحميل هذه الصفحة. تحقّق من اتصالك وأعد المحاولة.",
+    "legalTitle": "معلومات",
+    "agree": "بتأكيد الطلب، فإنك توافق على",
+    "agreeLink": "شروط البيع",
+    "visitTitle": "القاعة",
+    "route": "الاتجاهات"
   }
 }

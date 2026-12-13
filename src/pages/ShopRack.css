@@ -675,3 +675,43 @@ a.ps-card__name { color: var(--ps-ink); }
 /* The title takes the focus for screen readers only: no ring around it. */
 .rk-404 h1[tabindex="-1"]:focus, .rk-404 h1[tabindex="-1"]:focus-visible { outline: none !important; box-shadow: none !important; }
 .rk-404__wa { text-decoration: none; }
+
+/* Legal pages (conditions de vente, retours, confidentialité): a long read, so a calm column. */
+.rk-legal { max-width: 720px; margin: 0 auto; padding: 28px 20px 40px; color: var(--ps-ink-2); line-height: 1.65; font-size: 1rem; }
+.rk-legal__back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 14px; padding: 0 14px 0 10px; border: none; border-radius: 999px; background: var(--ps-soft); color: var(--ps-ink); font: inherit; font-weight: 600; cursor: pointer; }
+.rk-legal__back:hover { background: var(--ps-soft-2); }
+.rk-legal h1 { margin: 0; font: 900 clamp(2.2rem, 8vw, 3.4rem)/.95 var(--ps-display); text-transform: uppercase; color: var(--ps-ink); outline: none; }
+.rk-legal h1[tabindex="-1"]:focus, .rk-legal h1[tabindex="-1"]:focus-visible { outline: none !important; box-shadow: none !important; }
+.rk-legal__date { margin: 10px 0 8px; color: var(--ps-ink-3); font-size: .875rem; }
+.rk-legal section { padding-top: 22px; margin-top: 22px; border-top: 1px solid var(--ps-line); }
+.rk-legal h2 { margin: 0 0 8px; font: 800 1.35rem/1.15 var(--ps-display); text-transform: uppercase; letter-spacing: .02em; color: var(--ps-lime); }
+.rk-legal p { margin: 0 0 10px; max-width: 68ch; }
+.rk-legal ul { margin: 4px 0 10px; padding-inline-start: 0; list-style: none; }
+.rk-legal li { position: relative; padding-inline-start: 20px; margin-bottom: 6px; }
+.rk-legal li::before { content: ''; position: absolute; inset-inline-start: 2px; top: .62em; width: 8px; height: 8px; border-radius: 50%; background: var(--ps-lime); }
+.rk-legal__wait { display: grid; gap: 12px; margin-top: 24px; }
+.rk-legal__wait i { display: block; height: 14px; border-radius: 7px; background: var(--ps-soft); }
+.rk-legal__wait i:nth-child(2) { width: 82%; } .rk-legal__wait i:nth-child(3) { width: 64%; }
+.rk-legal__more { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--ps-line); }
+.rk-legal__more a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--ps-line); color: var(--ps-ink); text-decoration: none; font-weight: 600; }
+.rk-legal__more a:hover { box-shadow: inset 0 0 0 1.5px var(--ps-lime); }
+.ps:lang(ar) .rk-legal h1, .ps:lang(ar) .rk-legal h2 { line-height: 1.35; letter-spacing: 0; }
+
+/* Checkout: the line that points to the conditions of sale. */
+.ps-hint.rk-agree { display: block; margin-top: 10px; font-size: .84rem; color: var(--ps-ink-3); }
+.rk-agree a { color: var(--ps-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Footer: the gym's address, route and hours; the legal links in the bottom bar. */
+@media (min-width: 900px) { .ps-footer__inner { grid-template-columns: 1.4fr repeat(4, 1fr); } }
+.ps-footer__col address { display: flex; align-items: flex-start; gap: 8px; font-style: normal; color: var(--ps-ink-2); line-height: 1.5; }
+.ps-footer__col address svg, .ps-footer__hours svg { flex: none; margin-top: 2px; }
+.ps-footer__route { color: var(--ps-lime) !important; font-weight: 600; }
+.ps-footer__hours { display: flex; align-items: flex-start; gap: 8px; }
+.ps-footer__hours > span { display: grid; gap: 2px; }
+.ps-footer__legal { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.ps-footer__legal nav { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.ps-footer__legal a { display: inline-flex; align-items: center; min-height: 32px; color: var(--ps-ink-2); text-decoration: none; }
+.ps-footer__legal a:hover { color: var(--ps-ink); text-decoration: underline; text-underline-offset: 3px; }
+.ps-footer__col a span[dir="ltr"] { white-space: nowrap; }
+.ps-footer__col address { font-size: .96rem; }
+@media (max-width: 899px) { .ps-footer__visit { grid-column: 1 / -1; } }

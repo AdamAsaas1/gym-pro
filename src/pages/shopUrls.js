@@ -46,10 +46,23 @@ export const linkedProductId = (location) => {
   return old && /^\d+$/.test(old) ? Number(old) : null;
 };
 
-// An address under the shop that is neither the shop nor a product page (/shop/xyz): a 404.
+// The legal pages, /shop/conditions-de-vente … (server-rendered too, see shop_pages.py).
+export const LEGAL_SLUGS = ['conditions-de-vente', 'retours', 'confidentialite'];
+export const legalSlug = (pathname) => {
+  const m = pathname.match(/^\/(?:ar\/)?shop\/([a-z-]+)\/?$/);
+  return m && LEGAL_SLUGS.includes(m[1]) ? m[1] : null;
+};
+export const legalPath = (slug, lang) => `${shopBase(lang)}/${slug}`;
+export const legalLabel = (t, slug) => ({
+  'conditions-de-vente': t('shop.legalTerms', 'Conditions de vente'),
+  retours: t('shop.legalReturns', 'Retours et échanges'),
+  confidentialite: t('shop.legalPrivacy', 'Confidentialité'),
+}[slug]);
+
+// An address under the shop that is neither the shop, a product page nor a legal page (/shop/xyz): a 404.
 export const unknownShopPath = (pathname) => {
   const rest = pathname.replace(/^\/(?:ar\/)?shop/, '');
-  return !(rest === '' || rest === '/' || /^\/p\/\d+[^/]*\/?$/.test(rest));
+  return !(rest === '' || rest === '/' || /^\/p\/\d+[^/]*\/?$/.test(rest) || legalSlug(pathname));
 };
 
 // The address's query without the old ?p=, e.g. to keep ?utm_source=facebook.

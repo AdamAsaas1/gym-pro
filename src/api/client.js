@@ -188,6 +188,7 @@ export const resetStaffPassword = (id) => api.post(`/permissions/users/${id}/res
 
 // ─── Online shop (public, no login) ───────────────────────────────────────────
 export const getShopInfo = () => api.get('/shop/info').then(r => r.data)
+export const getShopLegal = (slug, lang) => api.get(`/shop/legal/${slug}`, { params: { lang } }).then(r => r.data)
 export const getShopProducts = () => api.get('/shop/products').then(r => r.data)
 // The catalogue is asked for as soon as a shop page opens (App.jsx), while the shop's code is still downloading.
 let shopProductsEarly = null
