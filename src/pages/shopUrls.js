@@ -43,6 +43,12 @@ export const linkedProductId = (location) => {
   return old && /^\d+$/.test(old) ? Number(old) : null;
 };
 
+// An address under the shop that is neither the shop nor a product page (/shop/xyz): a 404.
+export const unknownShopPath = (pathname) => {
+  const rest = pathname.replace(/^\/(?:ar\/)?shop/, '');
+  return !(rest === '' || rest === '/' || /^\/p\/\d+[^/]*\/?$/.test(rest));
+};
+
 // The address's query without the old ?p=, e.g. to keep ?utm_source=facebook.
 export const queryWithoutProduct = (search) => {
   const params = new URLSearchParams(search);

@@ -7,7 +7,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
 import { getShopInfo, getShopProducts, takeShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
-import { SHOP_ORIGIN, langFromPath, linkedProductId, productLink, productPath, queryWithoutProduct, shopBase } from './shopUrls';
+import { SHOP_ORIGIN, langFromPath, linkedProductId, productLink, productPath, queryWithoutProduct, shopBase, unknownShopPath } from './shopUrls';
 import { createSearch, fold, highlight } from './shopSearch';
 import { CartBar, HeroPlate } from './shop/RackParts';
 import { usePlateImages } from './shop/rackHooks';
@@ -20,6 +20,7 @@ import { tagLabel } from './shop/shopTags';
 import { plainText } from './shop/plainText';
 import { money } from './shop/money';
 import XmasRack from './shop/XmasRack';
+import ShopMissing from './shop/ShopMissing';
 import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
 import './ShopRack.css';
@@ -113,6 +114,13 @@ const setCanonical = (href) => {
   let link = document.querySelector('link[rel="canonical"]');
   if (!link) { link = document.createElement('link'); link.rel = 'canonical'; document.head.appendChild(link); }
   link.href = href;
+};
+// A 404 stays out of search results; leaving it removes the tag again.
+const setNoindex = (on) => {
+  let meta = document.querySelector('meta[name="robots"]');
+  if (!on) { meta?.remove(); return; }
+  if (!meta) { meta = document.createElement('meta'); meta.name = 'robots'; document.head.appendChild(meta); }
+  meta.content = 'noindex';
 };
 // Sizes in their real order: XS < S < M … and kids' sizes 6 … 18, then the adult kimono sizes 1 and 2.
 const LETTER_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '3XL', '4XL'];
@@ -450,6 +458,9 @@ export default function Shop() {
   const [rawProducts, setProducts] = useState(() => cachedCatalog() || []);
   const products = useMemo(() => localizeProducts(rawProducts, i18n.language).map(withSortedSizes), [rawProducts, i18n.language]);
   const [loaded, setLoaded] = useState(() => rawProducts.length > 0);
+  const [fetched, setFetched] = useState(false); // the fresh catalogue arrived (not only the saved copy)
+  // 404: 'page' for an unknown address under /shop, 'product' for a product no longer online.
+  const [missing, setMissing] = useState(() => (unknownShopPath(window.location.pathname) ? 'page' : null));
   const [loadError, setLoadError] = useState(false);
   const [startFilters] = useState(() => readFilters(window.location.search));
   const [category, setCategory] = useState(startFilters.category);
@@ -487,13 +498,13 @@ export default function Shop() {
   usePlateImages();
   // The shop's title, sent by the server with /shop ("Compléments alimentaires… | ASAASpro").
   // Arriving on a product page, the server sent that product's title instead.
-  const pageTitle = useRef(linkedProductId(window.location) == null && document.title.includes('|')
+  const pageTitle = useRef(linkedProductId(window.location) == null && !unknownShopPath(window.location.pathname) && document.title.includes('|')
     ? { lang: langFromPath(window.location.pathname), title: document.title } : null);
 
   const loadProducts = (first = false) => (first ? takeShopProducts() : getShopProducts())
     .then((list) => { setProducts(list); safeWrite(CATALOG_KEY, { at: Date.now(), list }); })
     .catch(() => setLoadError(true))
-    .finally(() => setLoaded(true));
+    .finally(() => { setLoaded(true); setFetched(true); });
 
   useEffect(() => {
     let frame = 0;
@@ -548,13 +559,16 @@ export default function Shop() {
   const deepLinked = useRef(false);
   useEffect(() => {
     if (deepLinked.current || !products.length) return;
-    deepLinked.current = true;
     const id = linkedProductId(window.location);
+    const p = id != null && products.find((x) => x.id === id);
+    // A product missing from the saved catalogue may be new: wait for the fresh one before saying 404.
+    if (id != null && !p && !fetched) return;
+    deepLinked.current = true;
     if (id == null) return;
+    if (!p) { setMissing('product'); return; }
     window.history.replaceState(window.history.state, '', `${shopBase()}${queryWithoutProduct(window.location.search)}`);
-    const p = products.find((x) => x.id === id);
-    if (p) setDetail(p);
-  }, [products]);
+    setDetail(p);
+  }, [products, fetched]);
 
   // Scroll lock, and the phone's back button closes what is open instead of leaving the shop.
   const overlayBack = useRef(false); // the sheet's own history entry is being removed (history.back pending)
@@ -577,12 +591,15 @@ export default function Shop() {
   // Filters -> address (tidied in place on arrival, a new history entry afterwards). A filter changed
   // while a sheet's history entry is being removed waits for it.
   const filtersSynced = useRef(false);
+  const missingRef = useRef(missing);
+  missingRef.current = missing;
   useEffect(() => {
     const next = filtersSearch(window.location.search, { category, tag, sort, query });
     const first = !filtersSynced.current;
     filtersSynced.current = true;
     if (next === window.location.search) return;
-    const url = `${window.location.pathname}${next}`;
+    const url = `${!first && missingRef.current ? shopBase() : window.location.pathname}${next}`;
+    if (!first && missingRef.current) setMissing(null);
     if (first) window.history.replaceState(window.history.state, '', url);
     else if (overlayBack.current) pendingFilters.current = url;
     else window.history.pushState({ shopFilters: true }, '', url);
@@ -616,10 +633,12 @@ export default function Shop() {
   useEffect(() => {
     const lang = i18n.language === 'ar' ? 'ar' : 'fr';
     const shopTitle = pageTitle.current?.lang === lang ? pageTitle.current.title : (lang === 'ar' ? shopTitleAr(categories) : shopTitleFor(categories));
-    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : shopTitle;
+    const missingTitle = missing === 'product' ? t('shop.nfProduct', 'Ce produit n’est plus en ligne') : t('shop.nfPage', 'Page introuvable');
+    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : missing ? `${missingTitle} | ${SHOP_NAME}` : shopTitle;
     setCanonical(detail ? productLink(detail) : `${SHOP_ORIGIN}${shopBase()}`);
+    setNoindex(!!missing && !detail);
     document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove()); // the server's, for the page it sent
-  }, [detail, categories, i18n.language]);
+  }, [detail, categories, i18n.language, missing, t]);
   const catLabel = useCallback((c) => t(`shop.categories.${c}`, CATEGORY_LABELS[c] || c), [t]);
   const goalLabel = useCallback((tg) => {
     const g = goalByTag(tg);
@@ -883,13 +902,19 @@ export default function Shop() {
       </div>
 
       <main>
-        <StoryBubbles groups={storyGroups} onOpen={(i) => { setStoryAt(i); whoosh(); }} />
-        <RackHero
+        {missing ? (
+          <ShopMissing
+            kind={missing}
+            onShop={() => { setMissing(null); window.history.replaceState(window.history.state, '', `${shopBase()}${window.location.search}`); goTo('catalogue'); }}
+            onSearch={() => setSearchOpen(true)}
+          />
+        ) : <StoryBubbles groups={storyGroups} onOpen={(i) => { setStoryAt(i); whoosh(); }} />}
+        {!missing && <RackHero
           items={heroList} gymName={gymName} city={city} wa={wa} demoted={!!detail}
           onOpen={openProduct}
           onAdd={(p, el) => (hasVariants(p) ? openProduct(p) : add(p, 1, el))}
           onShop={() => goTo('catalogue')}
-        />
+        />}
 
         <div className="rk-tickers" aria-hidden="true">
           <div className="rk-ticker is-b"><div>{Array.from({ length: 2 }, (_, k) => <span key={k}>{[SHOP_NAME, 'ASAAS Club', city, placeName('Boukhalef'), SHOP_NAME, 'ASAAS Club', city, placeName('Boukhalef')].map((w, i) => <b key={i}>{w}<i /></b>)}</span>)}</div></div>
