@@ -687,6 +687,8 @@ export default function Shop() {
     onAdd: (prod, el) => add(prod, 1, el), onQty: (id, v) => setQty(cartKey(id), v), catLabel,
   });
 
+  // The cart reminder steps aside for open sheets and for toasts (both use the bottom of the screen).
+  const welcomeOn = welcome && !overlayOpen && !toast;
   const navLinks = [
     ['catalogue', t('shop.navShop', 'Boutique')],
     onSale.length > 0 && ['promos', t('shop.navPromos', 'Promotions')],
@@ -725,11 +727,11 @@ export default function Shop() {
         </div>
       </header>
 
-      <div className={`rk-wb${welcome && !overlayOpen ? ' is-on' : ''}`} role="status" aria-hidden={!welcome}>
+      <div className={`rk-wb${welcomeOn ? ' is-on' : ''}`} role="status" aria-hidden={!welcomeOn}>
         <span className="rk-wb__imgs" aria-hidden="true">{lines.slice(0, 2).map((l) => <ProductImage key={l.key} src={l.photo} alt="" name="" category={l.product.category} cut />)}</span>
         <div><b>{t('shop.wbTitle', 'Ta barre t’attend')}</b><span>{t('shop.nResults', '{{count}} produit(s)', { count })} · {fmt(subtotal)}</span></div>
-        <button className="ps-btn rk-btn rk-wb__go" tabIndex={welcome ? 0 : -1} onClick={() => { setWelcome(false); setPanel('cart'); }}>{t('shop.wbGo', 'Reprendre')}</button>
-        <button className="ps-iconbtn rk-wb__x" tabIndex={welcome ? 0 : -1} onClick={() => setWelcome(false)} aria-label={t('shop.close', 'Fermer')}><X size={18} /></button>
+        <button className="ps-btn rk-btn rk-wb__go" tabIndex={welcomeOn ? 0 : -1} onClick={() => { setWelcome(false); setPanel('cart'); }}>{t('shop.wbGo', 'Reprendre')}</button>
+        <button className="ps-iconbtn rk-wb__x" tabIndex={welcomeOn ? 0 : -1} onClick={() => setWelcome(false)} aria-label={t('shop.close', 'Fermer')}><X size={18} /></button>
       </div>
 
       <main>
@@ -925,7 +927,7 @@ export default function Shop() {
       </footer>
 
       {wa && !overlayOpen && (
-        <a className={`ps-wafab${toast ? ' is-raised' : ''}${waAway && !toast ? ' is-away' : ''}`} tabIndex={waAway && !toast ? -1 : 0} href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={26} /></a>
+        <a className={`ps-wafab${toast ? ' is-raised' : ''}${welcomeOn ? ' is-lifted' : ''}${waAway && !toast ? ' is-away' : ''}`} tabIndex={waAway && !toast ? -1 : 0} href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={26} /></a>
       )}
       {/* The cart drawer already shows what was added. */}
       {toast && !panel && (
