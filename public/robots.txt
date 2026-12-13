@@ -1,7 +1,11 @@
 User-agent: *
 Allow: /shop
+Allow: /ar/shop
 Allow: /assets/
 Allow: /logo_asaas.jpg
+Allow: /shop-cut/
+Allow: /shop-black/
+Allow: /xmas/
 Disallow: /
 
 Sitemap: https://asaaspro.com/sitemap.xml

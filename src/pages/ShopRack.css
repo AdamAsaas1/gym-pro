@@ -637,3 +637,7 @@
 .ps-nutri th, .ps-nutri td { padding: 8px 0; border-top: 1px solid var(--ps-line); text-align: start; }
 .ps-nutri th { font-weight: 500; color: var(--ps-ink-2); }
 .ps-nutri td { text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Product cards are real links (Ctrl/Cmd-click opens the product page in a new tab) */
+a.ps-card__img, a.ps-card__name, a.ps-mini { text-decoration: none; color: inherit; }
+a.ps-card__name { color: var(--ps-ink); }

@@ -333,12 +333,12 @@ export default function XmasRack({ items, cutUrl, onAdd, onOpen }) {
                 >
                   <span className={`xm__flip${flip ? ' is-turned' : ''}${gx ? '' : ' is-wait'}`}>
                     <span className={`xm__face is-front${gx && !gx.flat.isCut ? ' is-raw' : ''}`}>
-                      {gx && <img ref={(el) => { fronts.current[i] = el; }} src={gx.flat.src} alt="" draggable="false" />}
+                      {gx && <img ref={(el) => { fronts.current[i] = el; }} src={gx.flat.src} alt={`${x.name} — ${t('shop.photoView', 'vue')} 1`} draggable="false" />}
                       {gx?.flat.isCut && gx.flat.pins.map((pin, k) => <span key={k} className="xm__peg" style={{ left: `${pin.x}%`, top: `${pin.y}%` }}><Peg /></span>)}
                     </span>
                     {gx?.worn && (
                       <span className={`xm__face is-back${gx.worn.isCut ? '' : ' is-raw'}`}>
-                        <img src={gx.worn.src} alt="" draggable="false" loading="lazy" />
+                        <img src={gx.worn.src} alt={`${x.name} — ${t('shop.photoView', 'vue')} 2`} draggable="false" loading="lazy" />
                       </span>
                     )}
                   </span>

@@ -7,7 +7,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
 import { getShopInfo, getShopProducts, takeShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
-import { SHOP_ORIGIN, linkedProductId, productLink, productPath, queryWithoutProduct } from './shopUrls';
+import { SHOP_ORIGIN, langFromPath, linkedProductId, productLink, productPath, queryWithoutProduct, shopBase } from './shopUrls';
 import { createSearch, fold, highlight } from './shopSearch';
 import { CartBar, HeroPlate } from './shop/RackParts';
 import { usePlateImages } from './shop/rackHooks';
@@ -72,6 +72,42 @@ const shopTitleFor = (categories) => {
   if (['accessories', 'clothing'].includes(cats[cats.length - 1])) phrase += ' de sport';
   return `${phrase[0].toUpperCase()}${phrase.slice(1)} à Tanger | ${SHOP_NAME}`;
 };
+const AR_WORDS = { supplements: 'مكملات غذائية', accessories: 'إكسسوارات', clothing: 'ملابس' };
+const shopTitleAr = (categories) => {
+  const cats = ['supplements', 'accessories', 'clothing'].filter((c) => categories.includes(c));
+  const words = cats.map((c) => AR_WORDS[c]);
+  if (!words.length) words.push(AR_WORDS.supplements);
+  let phrase = words.length === 1 ? words[0] : `${words.slice(0, -1).join('، ')} و${words[words.length - 1]}`;
+  if (['accessories', 'clothing'].includes(cats[cats.length - 1])) phrase += ' رياضية';
+  return `${phrase} في طنجة | ${SHOP_NAME}`;
+};
+// Catalogue filters live in the address (?cat=&tag=&sort=&q=): shareable, restored on load and by the back button.
+const SORTS = ['featured', 'price-asc', 'price-desc', 'discount'];
+const readFilters = (search) => {
+  const q = new URLSearchParams(search);
+  const sort = q.get('sort');
+  return {
+    category: q.get('cat') || 'all',
+    tag: q.get('tag') || '',
+    sort: SORTS.includes(sort) ? sort : 'featured',
+    query: (q.get('q') || '').slice(0, 80),
+  };
+};
+const filtersSearch = (search, f) => {
+  const q = new URLSearchParams(search);
+  const put = (k, v, none) => { if (v && v !== none) q.set(k, v); else q.delete(k); };
+  put('cat', f.category, 'all'); put('tag', f.tag, ''); put('sort', f.sort, 'featured'); put('q', f.query.trim(), '');
+  const out = q.toString();
+  return out ? `?${out}` : '';
+};
+// /shop… <-> /ar/shop…: the same page in the other language, without reloading.
+const moveToLang = (lang) => {
+  const rest = window.location.pathname.replace(/^\/(ar\/)?shop/, '');
+  const path = `${shopBase(lang)}${rest}`;
+  if (path !== window.location.pathname) window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
+};
+// A normal click on a product link opens the sheet; Ctrl/Cmd/Shift-click or middle click keeps the browser's new tab.
+const plainClick = (e) => !(e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
 const setCanonical = (href) => {
   let link = document.querySelector('link[rel="canonical"]');
   if (!link) { link = document.createElement('link'); link.rel = 'canonical'; document.head.appendChild(link); }
@@ -143,7 +179,7 @@ const AR_OPTION = { chocolat: 'شوكولاتة', vanille: 'فانيليا', fra
 const localizeProducts = (list, lang) => (lang !== 'ar' ? list : list.map((p) => {
   const ar = PRODUCTS_AR[p.id];
   const variants = p.variants?.map((v) => ({ ...v, name: AR_OPTION[v.name.trim().toLowerCase()] || v.name }));
-  return { ...p, ...(ar ? { name: ar.name, description: ar.description } : {}), variants };
+  return { ...p, frName: p.name, ...(ar ? { name: ar.name, description: ar.description } : {}), variants };
 }));
 // Place names shown in Arabic (the values sent with an order stay as they are).
 const AR_PLACE = { Tanger: 'طنجة', Casablanca: 'الدار البيضاء', Rabat: 'الرباط', Marrakech: 'مراكش', 'Fès': 'فاس', 'Meknès': 'مكناس', Agadir: 'أكادير', 'Tétouan': 'تطوان', Oujda: 'وجدة', 'Kénitra': 'القنيطرة', 'Salé': 'سلا', Boukhalef: 'بوخالف' };
@@ -378,10 +414,10 @@ function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel, onNot
   return (
     <article className={`ps-card${p.in_stock ? '' : ' is-out'}`}>
       <div className="ps-card__media">
-        <button className="ps-card__img" data-pid={p.id} onClick={() => onOpen(p)} aria-label={`${t('shop.details', 'Détails')} : ${p.name}`}>
+        <a className="ps-card__img" data-pid={p.id} href={productPath(p)} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); onOpen(p); } }} aria-label={`${t('shop.details', 'Détails')} : ${p.name}`}>
           <span className="rk-disc" aria-hidden="true" />
           <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut />
-        </button>
+        </a>
         {pct > 0 && <span className="ps-badge">-{pct}%</span>}
         {!p.in_stock && <span className="rk-stamp" aria-hidden="true">{t('shop.soldOut', 'Épuisé')}</span>}
         {p.in_stock && p.low_stock && <span className="rk-low"><i />{t('shop.almostGone', 'Presque épuisé')}</span>}
@@ -391,7 +427,7 @@ function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel, onNot
       </div>
       <div className="ps-card__body">
         {p.category && <span className="ps-card__cat">{catLabel(p.category)}</span>}
-        <button className="ps-card__name" onClick={() => onOpen(p)}>{p.name}</button>
+        <a className="ps-card__name" href={productPath(p)} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); onOpen(p); } }}>{p.name}</a>
         {hasVariants(p) && <span className="ps-card__flavours">{variantText(t, p, 'count', { count: p.variants.length })}</span>}
         <div className="ps-card__foot">
           <Price p={p} />
@@ -418,10 +454,11 @@ export default function Shop() {
   const products = useMemo(() => localizeProducts(rawProducts, i18n.language).map(withSortedSizes), [rawProducts, i18n.language]);
   const [loaded, setLoaded] = useState(() => rawProducts.length > 0);
   const [loadError, setLoadError] = useState(false);
-  const [category, setCategory] = useState('all');
-  const [query, setQuery] = useState('');
-  const [tag, setTag] = useState(''); // sub-category picked from a shortcut (proteine, creatine…)
-  const [sort, setSort] = useState('featured');
+  const [startFilters] = useState(() => readFilters(window.location.search));
+  const [category, setCategory] = useState(startFilters.category);
+  const [query, setQuery] = useState(startFilters.query);
+  const [tag, setTag] = useState(startFilters.tag); // sub-category picked from a shortcut (proteine, creatine…)
+  const [sort, setSort] = useState(startFilters.sort);
   const [onlyStock, setOnlyStock] = useState(false);
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [onlyFav, setOnlyFav] = useState(false);
@@ -453,7 +490,8 @@ export default function Shop() {
   usePlateImages();
   // The shop's title, sent by the server with /shop ("Compléments alimentaires… | ASAASpro").
   // Arriving on a product page, the server sent that product's title instead.
-  const pageTitle = useRef(linkedProductId(window.location) == null && document.title.includes('|') ? document.title : null);
+  const pageTitle = useRef(linkedProductId(window.location) == null && document.title.includes('|')
+    ? { lang: langFromPath(window.location.pathname), title: document.title } : null);
 
   const loadProducts = (first = false) => (first ? takeShopProducts() : getShopProducts())
     .then((list) => { setProducts(list); safeWrite(CATALOG_KEY, { at: Date.now(), list }); })
@@ -485,8 +523,10 @@ export default function Shop() {
   }, [menuOpen]);
 
   useEffect(() => {
-    const saved = safeRead(LANG_KEY, 'fr');
-    if (saved && saved !== i18n.language) i18n.changeLanguage(saved);
+    // The address decides the language (/ar/shop is Arabic); on /shop a visitor who chose Arabic before gets it back.
+    const want = langFromPath(window.location.pathname) === 'ar' ? 'ar' : safeRead(LANG_KEY, 'fr');
+    if (want !== i18n.language) i18n.changeLanguage(want);
+    if (want === 'ar' || want === 'fr') moveToLang(want);
     getShopInfo().then(setInfo).catch(() => setLoadError(true));
     getShopPacks().then(setPacks).catch(() => {});
     getShopPromos().then(setPromos).catch(() => {});
@@ -514,12 +554,14 @@ export default function Shop() {
     deepLinked.current = true;
     const id = linkedProductId(window.location);
     if (id == null) return;
-    window.history.replaceState(window.history.state, '', `/shop${queryWithoutProduct(window.location.search)}`);
+    window.history.replaceState(window.history.state, '', `${shopBase()}${queryWithoutProduct(window.location.search)}`);
     const p = products.find((x) => x.id === id);
     if (p) setDetail(p);
   }, [products]);
 
   // Scroll lock, and the phone's back button closes what is open instead of leaving the shop.
+  const overlayBack = useRef(false); // the sheet's own history entry is being removed (history.back pending)
+  const pendingFilters = useRef(null);
   const overlayOpen = !!(detail || panel || menuOpen || searchOpen || storyAt !== null || packSheet || alertFor);
   useEffect(() => {
     if (!overlayOpen) return undefined;
@@ -532,13 +574,41 @@ export default function Shop() {
     return () => {
       root.style.overflow = prev;
       window.removeEventListener('popstate', onPop);
-      if (window.history.state?.shopOverlay) window.history.back();
+      if (window.history.state?.shopOverlay) { overlayBack.current = true; window.history.back(); }
     };
   }, [overlayOpen]);
+  // Filters -> address (tidied in place on arrival, a new history entry afterwards). A filter changed
+  // while a sheet's history entry is being removed waits for it.
+  const filtersSynced = useRef(false);
+  useEffect(() => {
+    const next = filtersSearch(window.location.search, { category, tag, sort, query });
+    const first = !filtersSynced.current;
+    filtersSynced.current = true;
+    if (next === window.location.search) return;
+    const url = `${window.location.pathname}${next}`;
+    if (first) window.history.replaceState(window.history.state, '', url);
+    else if (overlayBack.current) pendingFilters.current = url;
+    else window.history.pushState({ shopFilters: true }, '', url);
+  }, [category, tag, sort, query]);
+  // Back / forward between filter states.
+  useEffect(() => {
+    const onPop = () => {
+      if (overlayBack.current) {
+        overlayBack.current = false;
+        if (pendingFilters.current) { window.history.pushState({ shopFilters: true }, '', pendingFilters.current); pendingFilters.current = null; }
+        return;
+      }
+      if (window.history.state?.shopOverlay) return;
+      const f = readFilters(window.location.search);
+      setCategory(f.category); setTag(f.tag); setSort(f.sort); setQuery(f.query);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   // While a product is open the address is its own page, ready to copy or share.
   useEffect(() => {
     if (!window.history.state?.shopOverlay) return;
-    const path = detail ? productPath(detail) : '/shop';
+    const path = detail ? productPath(detail) : shopBase();
     if (window.location.pathname !== path) window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
   }, [detail, overlayOpen]);
 
@@ -547,9 +617,12 @@ export default function Shop() {
     .sort((a, b) => (b === 'supplements') - (a === 'supplements')), [products]);
   // Closing the product puts back the shop's own title and canonical address.
   useEffect(() => {
-    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : (pageTitle.current || shopTitleFor(categories));
-    setCanonical(detail ? productLink(detail) : `${SHOP_ORIGIN}/shop`);
-  }, [detail, categories]);
+    const lang = i18n.language === 'ar' ? 'ar' : 'fr';
+    const shopTitle = pageTitle.current?.lang === lang ? pageTitle.current.title : (lang === 'ar' ? shopTitleAr(categories) : shopTitleFor(categories));
+    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : shopTitle;
+    setCanonical(detail ? productLink(detail) : `${SHOP_ORIGIN}${shopBase()}`);
+    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove()); // the server's, for the page it sent
+  }, [detail, categories, i18n.language]);
   const catLabel = useCallback((c) => t(`shop.categories.${c}`, CATEGORY_LABELS[c] || c), [t]);
   const goalLabel = useCallback((tg) => {
     const g = goalByTag(tg);
@@ -713,7 +786,7 @@ export default function Shop() {
   const wa = waNumber(info?.whatsapp);
   const city = placeName(info?.local_city || 'Tanger');
   const isAr = i18n.language === 'ar';
-  const switchLang = () => { const next = isAr ? 'fr' : 'ar'; i18n.changeLanguage(next); safeWrite(LANG_KEY, next); };
+  const switchLang = () => { const next = isAr ? 'fr' : 'ar'; i18n.changeLanguage(next); safeWrite(LANG_KEY, next); moveToLang(next); };
 
   const goTo = (id) => {
     setMenuOpen(false);
@@ -723,7 +796,7 @@ export default function Shop() {
   // Stories: promotions, then the goals, then delivery and payment.
   const storyGroups = (() => {
     if (!products.length) return [];
-    const cover = (p) => <ProductImage src={p.image_url} alt="" name="" category={p.category} cut />;
+    const cover = (p) => <ProductImage src={p.image_url} alt={p.name} name="" category={p.category} cut />;
     const list = [];
     if (promos.length) {
       list.push({
@@ -778,7 +851,7 @@ export default function Shop() {
       <header className="ps-header">
         <div className="ps-header__row">
           <button className="ps-logo" onClick={() => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })} aria-label={SHOP_NAME}>
-            <img src={info?.logo_base64 || '/logo_asaas.jpg'} alt="" />
+            <img src={info?.logo_base64 || '/logo_asaas.jpg'} alt={SHOP_NAME} />
             <span>ASAAS<em>pro</em></span>
           </button>
           <nav className="ps-nav" aria-label={t('shop.menu', 'Menu')}>
@@ -858,7 +931,7 @@ export default function Shop() {
               {goals.map((g) => (
                 <button key={g.key} className="rk-goal" onClick={() => { openTag(g.tag); whoosh(); }}>
                   <i aria-hidden="true" />
-                  <ProductImage src={g.items[0].image_url} alt="" name="" category={g.items[0].category} cut />
+                  <ProductImage src={g.items[0].image_url} alt={g.items[0].name} name="" category={g.items[0].category} cut />
                   <b>{t(`shop.goal.${g.key}`, g.label)}</b>
                   <span>{g.items.length > 1 ? t('shop.nProducts', '{{count}} produits', { count: g.items.length }) : t('shop.oneProduct', '1 produit')}</span>
                   <span className="rk-goal__go" aria-hidden="true"><ArrowRight size={16} className="flip-rtl" /></span>
@@ -973,7 +1046,7 @@ export default function Shop() {
       <footer id="contact" className="ps-footer">
         <div className="ps-footer__inner">
           <div className="ps-footer__brand">
-            <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas.jpg'} alt="" /><span>{SHOP_NAME}</span></span>
+            <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas.jpg'} alt={SHOP_NAME} /><span aria-hidden="true">{SHOP_NAME}</span></span>
             <p>{t('shop.footerLine', 'Salle de sport et boutique de nutrition sportive à {{city}}.', { city })}</p>
             <button className="ps-lang ps-lang--wide" onClick={switchLang}>{isAr ? 'Français' : 'العربية'}</button>
           </div>
@@ -1023,7 +1096,7 @@ export default function Shop() {
         <div className="ps-overlay ps-overlay--left" onMouseDown={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
           <nav className="ps-menu" aria-label={t('shop.menu', 'Menu')}>
             <div className="ps-menu__head">
-              <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas.jpg'} alt="" /><span>{SHOP_NAME}</span></span>
+              <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas.jpg'} alt={SHOP_NAME} /><span aria-hidden="true">{SHOP_NAME}</span></span>
               <button className="ps-iconbtn" onClick={() => setMenuOpen(false)} aria-label={t('shop.close', 'Fermer')}><X size={22} /></button>
             </div>
             <button className="ps-menu__search" onClick={() => { setMenuOpen(false); setSearchOpen(true); }}><Search size={18} /> {t('shop.searchPh', 'Rechercher un produit')}</button>
@@ -1693,14 +1766,14 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
           <div className={`ps-detail__gallery${images[current] && !cutUrl(images[current]) ? ' is-photo' : ''}`}>
             <div className="ps-detail__img">
               <span className="rk-disc is-lime" aria-hidden="true" />
-              <ProductImage key={images[current]} src={images[current]} alt={p.name} name={p.name} category={p.category} cut />
+              <ProductImage key={images[current]} src={images[current]} alt={images.length > 1 ? `${p.name} — ${t('shop.photoView', 'vue')} ${current + 1}` : p.name} name={p.name} category={p.category} cut />
               {pct > 0 && <span className="ps-badge">-{pct}%</span>}
             </div>
             {images.length > 1 && (
               <div className="ps-thumbs">
                 {images.map((src, i) => (
                   <button key={i} aria-pressed={i === current} onClick={() => setCurrent(i)} aria-label={`${t('shop.photo', 'Photo')} ${i + 1}`}>
-                    <ProductImage src={src} alt="" name="" category={p.category} />
+                    <ProductImage src={src} alt={`${p.name} — ${t('shop.photoView', 'vue')} ${i + 1}`} name="" category={p.category} />
                   </button>
                 ))}
               </div>
@@ -1795,11 +1868,11 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
             <h3>{t('shop.related', 'Dans la même catégorie')}</h3>
             <div className="ps-rail ps-rail--small">
               {related.map((r) => (
-                <button key={r.id} className="ps-mini" onClick={() => onOpen(r)}>
+                <a key={r.id} className="ps-mini" href={productPath(r)} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); onOpen(r); } }}>
                   <span className="ps-mini__img"><ProductImage src={r.image_url} alt="" name={r.name} category={r.category} cut /></span>
                   <b>{r.name}</b>
                   <Price p={r} />
-                </button>
+                </a>
               ))}
             </div>
           </div>

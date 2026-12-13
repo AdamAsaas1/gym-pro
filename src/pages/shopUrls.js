@@ -1,4 +1,6 @@
-// Public addresses of the shop: /shop and one page per product, /shop/p/<id>-<slug>.
+// Public addresses of the shop: /shop and one page per product, /shop/p/<id>-<slug>;
+// the Arabic shop lives at /ar/shop and /ar/shop/p/<id>-<slug> (same slug, from the French name).
+import i18next from 'i18next';
 // The API builds the same slug (PFA-BACKEND/app/services/shop_urls.py) and serves these pages
 // with their title, description and link preview; keep the two in step.
 
@@ -20,17 +22,22 @@ export const slugify = (name) => {
   return slug;
 };
 
-export const productPath = (p) => {
-  const slug = slugify(p.name);
-  return slug ? `/shop/p/${p.id}-${slug}` : `/shop/p/${p.id}`;
+// Without a language given, the one the shop is shown in.
+export const shopBase = (lang = i18next.language) => (lang === 'ar' ? '/ar/shop' : '/shop');
+export const langFromPath = (pathname) => (/^\/ar\/shop(\/|$)/.test(pathname) ? 'ar' : 'fr');
+
+// The product's page; the slug always comes from the French name (p.frName when the name shown is translated).
+export const productPath = (p, lang) => {
+  const slug = slugify(p.frName || p.name);
+  return `${shopBase(lang)}/p/${slug ? `${p.id}-${slug}` : p.id}`;
 };
 
 // The shop's own domain, so a link shared from the staff app still opens the public shop.
-export const productLink = (p) => `${SHOP_ORIGIN}${productPath(p)}`;
+export const productLink = (p, lang) => `${SHOP_ORIGIN}${productPath(p, lang)}`;
 
-// The product asked for by the address: /shop/p/12-whey (now) or /shop?p=12 (old links).
+// The product asked for by the address: /shop/p/12-whey, /ar/shop/p/12-whey or /shop?p=12 (old links).
 export const linkedProductId = (location) => {
-  const match = location.pathname.match(/^\/shop\/p\/(\d+)/);
+  const match = location.pathname.match(/^\/(?:ar\/)?shop\/p\/(\d+)/);
   if (match) return Number(match[1]);
   const old = new URLSearchParams(location.search).get('p');
   return old && /^\d+$/.test(old) ? Number(old) : null;
