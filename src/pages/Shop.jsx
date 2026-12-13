@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
-import { getShopInfo, getShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
+import { getShopInfo, getShopProducts, takeShopProducts, getShopProduct, createShopOrder, trackShopOrder, getShopPacks, getShopPromos, createStockAlert } from '../api/client';
 import { linkedProductId, productLink, productPath, queryWithoutProduct } from './shopUrls';
 import { createSearch, fold, highlight } from './shopSearch';
 import { CartBar, HeroPlate } from './shop/RackParts';
@@ -27,6 +27,13 @@ const UTM_KEY = 'asaas_shop_utm_v1';
 const FAV_KEY = 'asaas_shop_favs_v1';
 const RECENT_KEY = 'asaas_shop_recent_v1';
 const LAST_ORDER_KEY = 'asaas_shop_last_order_v1';
+// Last catalogue seen: a returning visitor sees the products (and the hero price) at once, refreshed from the API right after.
+const CATALOG_KEY = 'asaas_shop_catalog_v1';
+const CATALOG_MAX_AGE = 24 * 3600 * 1000;
+const cachedCatalog = () => {
+  const c = safeRead(CATALOG_KEY, null);
+  return c && Array.isArray(c.list) && Date.now() - c.at < CATALOG_MAX_AGE ? c.list : null;
+};
 // The shop's brand. The gym's own name (ASAAS GYM) comes from the settings, in `info.name`.
 const SHOP_NAME = 'ASAASpro';
 const LANG_KEY = 'asaas_shop_lang_v1';
@@ -340,9 +347,9 @@ function ProductCard({ p, qty, fav, onFav, onOpen, onAdd, onQty, catLabel, onNot
 export default function Shop() {
   const { t, i18n } = useTranslation();
   const [info, setInfo] = useState(null);
-  const [rawProducts, setProducts] = useState([]);
+  const [rawProducts, setProducts] = useState(() => cachedCatalog() || []);
   const products = useMemo(() => localizeProducts(rawProducts, i18n.language), [rawProducts, i18n.language]);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => rawProducts.length > 0);
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
@@ -381,8 +388,8 @@ export default function Shop() {
   // Arriving on a product page, the server sent that product's title instead.
   const pageTitle = useRef(linkedProductId(window.location) == null ? document.title : `${SHOP_NAME} — ${t('shop.title', 'Boutique en ligne')}`);
 
-  const loadProducts = () => getShopProducts()
-    .then(setProducts)
+  const loadProducts = (first = false) => (first ? takeShopProducts() : getShopProducts())
+    .then((list) => { setProducts(list); safeWrite(CATALOG_KEY, { at: Date.now(), list }); })
     .catch(() => setLoadError(true))
     .finally(() => setLoaded(true));
 
@@ -416,7 +423,7 @@ export default function Shop() {
     getShopInfo().then(setInfo).catch(() => setLoadError(true));
     getShopPacks().then(setPacks).catch(() => {});
     getShopPromos().then(setPromos).catch(() => {});
-    loadProducts();
+    loadProducts(true);
     // Remember where the visitor came from (e.g. ?utm_source=instagram on the ad link).
     const src = new URLSearchParams(window.location.search).get('utm_source');
     if (src) safeWrite(UTM_KEY, src.slice(0, 50));

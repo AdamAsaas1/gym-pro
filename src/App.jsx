@@ -1,10 +1,14 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { prefetchShopProducts } from './api/client';
 
 // Two separate downloads: the public shop (visitors on a phone) and the staff app.
 const Shop = lazy(() => import('./pages/Shop'));
 const StaffApp = lazy(() => import('./StaffApp'));
+
+// On a shop page the catalogue request starts now, in parallel with the shop's code (faster first price on phones).
+if (/^\/(ar\/)?shop(\/|$)/.test(window.location.pathname)) prefetchShopProducts();
 
 // The shop's pages arrive from the server with their content already in #root (for Google and
 // link previews). It stays on screen while the shop's code downloads, instead of a blank page.
