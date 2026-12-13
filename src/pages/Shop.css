@@ -102,20 +102,35 @@
 .ps-searchbtn span { display: none; }
 .ps-hide-sm { display: none; }
 @media (min-width: 560px) { .ps-hide-sm { display: inline-flex; align-items: center; justify-content: center; } }
+/* Burger menu up to 1099 px: the full menu needs about 1100 px to fit on one line. */
 @media (min-width: 1024px) {
   .ps-header__row { height: 78px; padding: 0 24px; gap: 28px; }
   .ps-logo img { width: 44px; height: 44px; }
   .ps-logo span { font-size: 1.2rem; }
-  .ps-nav { display: flex; gap: 2px; margin-inline-start: 12px; }
+  .ps-actions { gap: 8px; }
+  .ps-searchbtn { width: 240px; justify-content: flex-start; padding: 0 18px; background: var(--ps-soft); color: var(--ps-ink-3); }
+  .ps-searchbtn span { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (min-width: 1100px) {
+  .ps-header__row { gap: 16px; }
+  .ps-nav { display: flex; gap: 0; margin-inline-start: 4px; min-width: 0; }
   .ps-nav button {
-    height: 44px; padding: 0 14px; border: none; border-radius: 999px; background: none; cursor: pointer;
+    height: 44px; padding: 0 12px; border: none; border-radius: 999px; background: none; cursor: pointer; white-space: nowrap;
     color: var(--ps-ink-2); font-size: 0.96rem; font-weight: 500;
   }
   .ps-nav button:hover { color: var(--ps-ink); background: var(--ps-soft); }
-  .ps-actions { gap: 8px; }
-  .ps-searchbtn { width: 260px; justify-content: flex-start; padding: 0 18px; background: var(--ps-soft); color: var(--ps-ink-3); }
-  .ps-searchbtn span { display: inline; }
+  .ps-actions { gap: 4px; }
+  .ps-searchbtn { width: 44px; justify-content: center; padding: 0; }
+  .ps-searchbtn span { display: none; }
   .ps-menubtn { display: none; }
+}
+@media (min-width: 1320px) {
+  .ps-header__row { gap: 28px; }
+  .ps-nav { gap: 2px; margin-inline-start: 12px; }
+  .ps-nav button { padding: 0 14px; }
+  .ps-actions { gap: 8px; }
+  .ps-searchbtn { width: 260px; justify-content: flex-start; padding: 0 18px; }
+  .ps-searchbtn span { display: inline; }
 }
 
 /* ── Hero ─────────────────────────────────────────────────── */
