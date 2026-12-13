@@ -641,3 +641,17 @@
 /* Product cards are real links (Ctrl/Cmd-click opens the product page in a new tab) */
 a.ps-card__img, a.ps-card__name, a.ps-mini { text-decoration: none; color: inherit; }
 a.ps-card__name { color: var(--ps-ink); }
+
+/* Small phones: the whole shop name fits next to the four header buttons (no "ASAAS…"). */
+@media (max-width: 419px) {
+  .ps-header__row { gap: 8px; padding: 0; padding-inline: 12px 8px; }
+  .ps-logo { gap: 8px; }
+  .ps-logo img { width: 34px; height: 34px; }
+  .ps-logo span { font-size: min(1.55rem, 6.4vw); }
+}
+@media (max-width: 349px) { .ps-logo img { display: none; } }
+/* Story names wrap onto two lines instead of being cut ("Prise de masse", "Pré-workout"). */
+.rk-stories { gap: 8px; }
+.rk-st { width: 84px; }
+.rk-st i { margin-inline: auto; }
+.rk-st b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: 1.2; overflow-wrap: anywhere; text-overflow: clip; }
