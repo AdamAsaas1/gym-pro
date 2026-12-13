@@ -17,6 +17,7 @@ import CUTOUTS from './shop/cutouts.json';
 import BLACKOUTS from './shop/blackouts.json';
 import PRODUCTS_AR from './shop/products-ar.json';
 import { tagLabel } from './shop/shopTags';
+import { plainText } from './shop/plainText';
 import XmasRack from './shop/XmasRack';
 import { isXmasItem, xmasOn } from './shop/xmas';
 import './Shop.css';
@@ -134,7 +135,7 @@ const waNumber = (phone) => {
   if (d.startsWith('0') && d.length === 10) return `212${d.slice(1)}`;
   return d;
 };
-const waLink = (number, text) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+const waLink = (number, text) => `https://wa.me/${number}?text=${encodeURIComponent(plainText(text))}`;
 
 function useEscape(onClose) {
   useEffect(() => {
@@ -633,7 +634,7 @@ export default function Shop() {
   const share = async (p) => {
     const url = productLink(p);
     try {
-      if (navigator.share) { await navigator.share({ title: p.name, text: `${p.name} — ${fmt(unitPrice(p))}`, url }); return; }
+      if (navigator.share) { await navigator.share({ title: p.name, text: plainText(`${p.name} — ${fmt(unitPrice(p))}`), url }); return; }
       await navigator.clipboard.writeText(url);
       showToast('copied');
     } catch { /* share sheet dismissed */ }
