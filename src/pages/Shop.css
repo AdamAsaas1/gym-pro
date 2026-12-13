@@ -543,7 +543,7 @@
 .ps-thumbs img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
 .ps-detail__body { display: flex; flex-direction: column; gap: 14px; padding: 18px 18px 22px; }
 @media (min-width: 760px) { .ps-detail__body { padding: 40px 32px 32px 16px; } [dir="rtl"] .ps-detail__body { padding: 40px 16px 32px 32px; } }
-.ps-detail__body h2 { font-family: var(--ps-display); font-size: clamp(1.35rem, 4.6vw, 1.9rem); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
+.ps-detail__body h1 { font-family: var(--ps-display); font-size: clamp(1.35rem, 4.6vw, 1.9rem); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
 .ps-stock { display: inline-flex; align-items: center; gap: 8px; font-size: 0.92rem; font-weight: 600; color: #1a7f3c; }
 .ps-stock i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 .ps-stock.is-low { color: #b45309; }

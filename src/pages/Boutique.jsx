@@ -22,6 +22,8 @@ const EMPTY_PRODUCT = {
   image_url: '',
   promo: '',
   tags: [],
+  nutrition: '',
+  ingredients: '',
   variants: []
 };
 
@@ -167,6 +169,8 @@ function ProductForm({ initial, onSave, onClose }) {
       price,
       promo: promo > 0 ? promo : null,
       tags: form.tags || [],
+      nutrition: (form.nutrition || '').trim() || null,
+      ingredients: (form.ingredients || '').trim() || null,
       stock: useVariants ? variantsTotal : parseInt(form.stock, 10),
       // Always sent: an empty list removes the flavours of a product that had some.
       variants: useVariants ? variants.map((v) => {
@@ -270,6 +274,16 @@ function ProductForm({ initial, onSave, onClose }) {
           <span className={`pform__count${(form.description || '').length > DESCRIPTION_MAX - 20 ? ' is-near' : ''}`}>{(form.description || '').length} / {DESCRIPTION_MAX}</span>
           {err('description')}
         </div>
+        <details className="form-group pform__extra" open={!!(form.nutrition || form.ingredients)}>
+          <summary>{t('store.form.extra', 'Valeurs nutritionnelles et ingrédients (optionnel)')}</summary>
+          <label htmlFor="pf-nutri">{t('store.form.nutrition', 'Valeurs nutritionnelles, une par ligne')}</label>
+          <textarea id="pf-nutri" rows={4} maxLength={2000} value={form.nutrition || ''} onChange={(e) => set('nutrition', e.target.value)}
+            placeholder={'Portion : 30 g\nProtéines : 24 g\nGlucides : 3 g\nLipides : 1,5 g'} />
+          <label htmlFor="pf-ingr" className="pform__mt">{t('store.form.ingredients', 'Ingrédients')}</label>
+          <textarea id="pf-ingr" rows={3} maxLength={2000} value={form.ingredients || ''} onChange={(e) => set('ingredients', e.target.value)}
+            placeholder="Ex : isolat de protéines de lactosérum, cacao, arôme…" />
+          <small className="pform__hint">{t('store.form.extraHint', 'Affichés sur la fiche du produit seulement s’ils sont remplis. Les goûts se gèrent plus bas (stock par goût).')}</small>
+        </details>
       </section>
 
       {/* Price */}

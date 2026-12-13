@@ -524,3 +524,8 @@
 .pform__tag { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--clr-border, #d0d5dd); border-radius: 999px; font-size: .85rem; cursor: pointer; user-select: none; }
 .pform__tag input { margin: 0; accent-color: var(--clr-primary, #6366f1); }
 .pform__tag.is-on { border-color: var(--clr-primary, #6366f1); background: color-mix(in srgb, var(--clr-primary, #6366f1) 12%, transparent); font-weight: 600; }
+
+/* Optional nutrition facts and ingredients */
+.pform__extra summary { cursor: pointer; font-weight: 600; font-size: .9rem; padding: 6px 0; }
+.pform__extra textarea { width: 100%; }
+.pform__hint { display: block; margin-top: 6px; font-size: .78rem; color: var(--clr-muted, #667085); }

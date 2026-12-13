@@ -39,7 +39,7 @@
 .ps, .ps-overlay { scrollbar-color: #3a3c33 #0b0c09; }
 
 /* Display type: tall condensed caps, the lettering of gym plates */
-.ps-section__head h2, .ps-about h2, .ps-detail__body h2, .ps-drawer__head h2, .ps-price--lg span, .ps-done__ref {
+.ps-section__head h2, .ps-about h2, .ps-detail__body h1, .ps-drawer__head h2, .ps-price--lg span, .ps-done__ref {
   font-family: var(--ps-display); font-weight: 900; text-transform: uppercase; letter-spacing: .01em;
 }
 .ps-section__head h2 { font-size: clamp(2.3rem, 11vw, 3.4rem); line-height: .86; }
@@ -84,11 +84,11 @@
 /* ── Hero: "Charge ta barre." and the 3D plate ── */
 .rk-hero { position: relative; max-width: 1280px; margin: 0 auto; height: 620px; padding: 0 18px; overflow: hidden; touch-action: pan-y; }
 .rk-hero__spot { position: absolute; z-index: 0; width: 520px; height: 520px; right: -140px; top: 120px; background: radial-gradient(closest-side, rgba(198, 241, 53, .17), rgba(198, 241, 53, .05) 50%, transparent); pointer-events: none; }
-.rk-hero h1 { position: relative; z-index: 3; padding-top: 8px; font-family: var(--ps-display); font-weight: 900; text-transform: uppercase; font-size: clamp(4.4rem, 22vw, 6.6rem); line-height: .8; letter-spacing: .005em; }
-.ps:lang(ar) .rk-hero h1 { text-transform: none; font-weight: 700; font-size: clamp(3rem, 15vw, 4.6rem); line-height: 1.1; }
-.rk-hero h1 .w { display: block; overflow: hidden; padding-top: 4px; }
-.rk-hero h1 .w > span { display: inline-block; }
-.rk-hero h1 .w.is-lime { color: var(--ps-lime); }
+.rk-hero__title { position: relative; z-index: 3; padding-top: 8px; font-family: var(--ps-display); font-weight: 900; text-transform: uppercase; font-size: clamp(4.4rem, 22vw, 6.6rem); line-height: .8; letter-spacing: .005em; }
+.ps:lang(ar) .rk-hero__title { text-transform: none; font-weight: 700; font-size: clamp(3rem, 15vw, 4.6rem); line-height: 1.1; }
+.rk-hero__title .w { display: block; overflow: hidden; padding-top: 4px; }
+.rk-hero__title .w > span { display: inline-block; }
+.rk-hero__title .w.is-lime { color: var(--ps-lime); }
 .rk-hero__lead { position: relative; z-index: 3; width: 48%; max-width: 280px; margin-top: 28px; font-size: .9rem; line-height: 1.5; color: var(--ps-ink-2); text-shadow: 0 2px 12px rgba(0, 0, 0, .7); }
 .rk-hero__dial { position: absolute; z-index: 1; left: 44%; top: 210px; width: 400px; height: 400px; cursor: grab; touch-action: none; transform: translateX(140%) rotate(220deg); transition: transform .8s var(--rk-out); }
 [dir="rtl"] .rk-hero__dial { left: auto; right: 44%; transform: translateX(-140%) rotate(-220deg); }
@@ -126,7 +126,7 @@
 @keyframes rk-wig { 50% { transform: rotate(-40deg); } }
 @media (min-width: 900px) {
   .rk-hero { height: 640px; }
-  .rk-hero h1 { font-size: 8.5rem; }
+  .rk-hero__title { font-size: 8.5rem; }
   .rk-hero__lead { width: 36%; font-size: 1.02rem; }
   .rk-hero__dial { left: 52%; top: 80px; width: 520px; height: 520px; }
   .rk-hero__prod { left: 62%; top: 170px; max-width: 260px; height: 330px; }
@@ -627,3 +627,13 @@
    banknote chip reads درهم */
 [dir="rtl"] .rk-hero__price b { font-size: clamp(2.2rem, 10.5vw, 3rem); }
 [dir="rtl"] .rk-cash i::after { content: "درهم"; font: 800 11px var(--ps-font, sans-serif); }
+
+/* Product sheet: optional nutrition facts and ingredients */
+.ps-detail:focus { outline: none; }
+.ps-detail__more { margin-top: 14px; border-radius: 14px; background: var(--ps-card); box-shadow: inset 0 0 0 1px var(--ps-line); }
+.ps-detail__more summary { min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-weight: 700; cursor: pointer; }
+.ps-detail__more > p { padding: 0 14px 14px; font-size: .88rem; line-height: 1.55; color: var(--ps-ink-2); }
+.ps-nutri { width: calc(100% - 28px); margin: 0 14px 12px; border-collapse: collapse; font-size: .88rem; }
+.ps-nutri th, .ps-nutri td { padding: 8px 0; border-top: 1px solid var(--ps-line); text-align: start; }
+.ps-nutri th { font-weight: 500; color: var(--ps-ink-2); }
+.ps-nutri td { text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
