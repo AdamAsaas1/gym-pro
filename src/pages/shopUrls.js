@@ -24,7 +24,10 @@ export const slugify = (name) => {
 
 // Without a language given, the one the shop is shown in.
 export const shopBase = (lang = i18next.language) => (lang === 'ar' ? '/ar/shop' : '/shop');
-export const langFromPath = (pathname) => (/^\/ar\/shop(\/|$)/.test(pathname) ? 'ar' : 'fr');
+// Any address under /ar (the Arabic shop, or an unknown Arabic address shown as a 404) is in Arabic.
+export const langFromPath = (pathname) => (/^\/ar(\/|$)/.test(pathname) ? 'ar' : 'fr');
+// The site's public host shows the shop for every address (unknown ones as a 404); admin.* is the staff app.
+export const isPublicHost = (hostname = window.location.hostname) => /^(www\.)?asaaspro\.com$/.test(hostname);
 
 // The product's page; the slug always comes from the French name (p.frName when the name shown is translated).
 export const productPath = (p, lang) => {

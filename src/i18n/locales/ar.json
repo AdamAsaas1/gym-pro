@@ -1318,6 +1318,7 @@
     "remindInDays_few": "بعد {{count}} أيام",
     "remindInDays_many": "بعد {{count}} يوماً",
     "remindInDays_other": "بعد {{count}} يوم",
-    "remindInDays_zero": "اليوم"
+    "remindInDays_zero": "اليوم",
+    "nfWhatsapp": "راسلنا على واتساب"
   }
 }

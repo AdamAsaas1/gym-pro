@@ -104,6 +104,7 @@ const filtersSearch = (search, f) => {
 };
 // /shop… <-> /ar/shop…: the same page in the other language, without reloading.
 const moveToLang = (lang) => {
+  if (!/^\/(ar\/)?shop(\/|$)/.test(window.location.pathname)) return; // an unknown address keeps its URL (404)
   const rest = window.location.pathname.replace(/^\/(ar\/)?shop/, '');
   const path = `${shopBase(lang)}${rest}`;
   if (path !== window.location.pathname) window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
@@ -923,6 +924,7 @@ export default function Shop() {
             kind={missing}
             onShop={() => { setMissing(null); window.history.replaceState(window.history.state, '', `${shopBase()}${window.location.search}`); goTo('catalogue'); }}
             onSearch={() => setSearchOpen(true)}
+            wa={wa}
           />
         ) : <StoryBubbles groups={storyGroups} onOpen={(i) => { setStoryAt(i); whoosh(); }} />}
         {!missing && <RackHero

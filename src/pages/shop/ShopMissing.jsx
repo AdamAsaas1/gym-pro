@@ -2,9 +2,9 @@
 // The server already answered with status 404 and noindex; this tells the visitor and offers a way on.
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Search } from 'lucide-react';
+import { ArrowRight, MessageCircle, Search } from 'lucide-react';
 
-export default function ShopMissing({ kind, onShop, onSearch }) {
+export default function ShopMissing({ kind, onShop, onSearch, wa }) {
   const { t } = useTranslation();
   const title = useRef(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); }, [kind]);
@@ -30,6 +30,11 @@ export default function ShopMissing({ kind, onShop, onSearch }) {
         <button type="button" className="ps-btn ps-btn--line" onClick={onSearch}>
           <Search size={18} aria-hidden="true" /> {t('shop.searchPh', 'Rechercher un produit')}
         </button>
+        {wa && (
+          <a className="ps-btn ps-btn--line rk-404__wa" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">
+            <MessageCircle size={18} aria-hidden="true" /> {t('shop.nfWhatsapp', 'Nous écrire sur WhatsApp')}
+          </a>
+        )}
       </div>
     </section>
   );

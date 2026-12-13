@@ -674,3 +674,4 @@ a.ps-card__name { color: var(--ps-ink); }
 @media (prefers-reduced-motion: reduce) { .rk-404__plate { animation: none; } }
 /* The title takes the focus for screen readers only: no ring around it. */
 .rk-404 h1[tabindex="-1"]:focus, .rk-404 h1[tabindex="-1"]:focus-visible { outline: none !important; box-shadow: none !important; }
+.rk-404__wa { text-decoration: none; }
