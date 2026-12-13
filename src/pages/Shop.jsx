@@ -1365,7 +1365,7 @@ function SearchOverlay({ engine, products, catLabel, categories, onSale, recentP
   useEffect(() => { setTab('all'); }, [q]);
 
   const typed = q.trim();
-  const results = useMemo(() => (typed ? engine.search(typed) : []), [engine, typed]);
+  const results = useMemo(() => (typed ? engine.search(q, { complete: true }) : []), [engine, typed, q]);
   const suggestion = useMemo(() => (typed && !results.length ? engine.suggest(typed) : null), [engine, typed, results.length]);
   const goals = useMemo(() => SEARCH_GOALS
     .map(([key, label, tag]) => ({ key, label: t(`shop.goals.${key}`, label), tag, count: products.filter((p) => hasTag(p, tag)).length }))
