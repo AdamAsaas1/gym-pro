@@ -1,13 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ShoppingBag, Search, Pencil, Trash2, Plus, Image as ImageIcon, ClipboardList, AlertTriangle, Settings2, X, Check } from 'lucide-react';
+import { ShoppingBag, Search, Pencil, Trash2, Plus, Image as ImageIcon, ClipboardList, AlertTriangle, Settings2, X, Check, BellRing, Package } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ShopSettingsModal from '../components/ShopSettingsModal';
 import Modal from '../components/Modal';
 import { getProducts, createProduct, updateProduct, deleteProduct } from '../api/client';
 import { useTranslation } from 'react-i18next';
 import OrdersPanel from '../components/OrdersPanel';
+import ShopFollowUps from '../components/ShopFollowUps';
+import ShopPacksPromos from '../components/ShopPacksPromos';
 import { useGym } from '../context/GymContext';
+import { SHOP_TAGS } from './shop/shopTags';
 import './Boutique.css';
 
 const EMPTY_PRODUCT = {
@@ -18,8 +21,17 @@ const EMPTY_PRODUCT = {
   category: '',
   image_url: '',
   promo: '',
+  tags: [],
+  brand: '',
+  nutrition: '',
+  ingredients: '',
   variants: []
 };
+
+// Brands already sold, offered as suggestions (any other name can be typed). The shop gives Google
+// the brand of each product (JSON-LD "brand").
+const KNOWN_BRANDS = ['Applied Nutrition', 'BioTechUSA', 'Cellucor', 'DY Nutrition', 'Dymatize', 'FAFA', 'Hiro.Lab', 'HX Nutrition',
+  'JNX Sports', 'Lazar Angelov', 'MuscleTech', 'NOW Foods', 'Optimum Nutrition', 'OstroVit', 'Pakka', 'Rule 1'];
 
 const getFirstImage = (url) => {
   if (!url) return null;
@@ -162,6 +174,10 @@ function ProductForm({ initial, onSave, onClose }) {
       image_url: images.length ? JSON.stringify(images) : '',
       price,
       promo: promo > 0 ? promo : null,
+      tags: form.tags || [],
+      brand: (form.brand || '').trim() || null,
+      nutrition: (form.nutrition || '').trim() || null,
+      ingredients: (form.ingredients || '').trim() || null,
       stock: useVariants ? variantsTotal : parseInt(form.stock, 10),
       // Always sent: an empty list removes the flavours of a product that had some.
       variants: useVariants ? variants.map((v) => {
@@ -222,6 +238,11 @@ function ProductForm({ initial, onSave, onClose }) {
           {err('name')}
         </div>
         <div className="form-group">
+          <label htmlFor="pf-brand">{t('store.form.brand', 'Marque')}</label>
+          <input id="pf-brand" list="pf-brands" value={form.brand || ''} maxLength={60} onChange={(e) => set('brand', e.target.value)} placeholder={t('store.form.brandPh', 'Ex : Dymatize (vide si aucune)')} />
+          <datalist id="pf-brands">{KNOWN_BRANDS.map((b) => <option key={b} value={b} />)}</datalist>
+        </div>
+        <div className="form-group">
           <label htmlFor="pf-cat">{t('store.form.category', 'Catégorie')}</label>
           <select
             id="pf-cat"
@@ -240,12 +261,41 @@ function ProductForm({ initial, onSave, onClose }) {
             <input className="pform__mt" value={form.category || ''} maxLength={50} onChange={(e) => set('category', e.target.value)} placeholder={t('store.form.otherCategoryPh', 'Nom de la catégorie')} aria-label={t('store.form.otherCategoryPh', 'Nom de la catégorie')} />
           )}
         </div>
+        {(() => {
+          const chosen = form.tags || [];
+          const offered = SHOP_TAGS.filter((tg) => !form.category || tg.category === form.category || chosen.includes(tg.slug));
+          if (!offered.length) return null;
+          const toggle = (slug) => set('tags', chosen.includes(slug) ? chosen.filter((x) => x !== slug) : [...chosen, slug]);
+          return (
+            <fieldset className="form-group pform__tags">
+              <legend>{t('store.form.tags', 'Sous-catégories (raccourcis et recherche de la boutique)')}</legend>
+              <div className="pform__tagrow">
+                {offered.map((tg) => (
+                  <label key={tg.slug} className={`pform__tag${chosen.includes(tg.slug) ? ' is-on' : ''}`}>
+                    <input type="checkbox" checked={chosen.includes(tg.slug)} onChange={() => toggle(tg.slug)} />
+                    {tg.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          );
+        })()}
         <div className="form-group">
           <label htmlFor="pf-desc">{t('store.form.description', 'Description')}</label>
           <textarea id="pf-desc" rows={3} maxLength={DESCRIPTION_MAX} value={form.description || ''} onChange={(e) => set('description', e.target.value)} placeholder={t('store.form.descriptionPh', 'Ex : 24 g de protéines par dose, 74 doses, goût chocolat…')} />
           <span className={`pform__count${(form.description || '').length > DESCRIPTION_MAX - 20 ? ' is-near' : ''}`}>{(form.description || '').length} / {DESCRIPTION_MAX}</span>
           {err('description')}
         </div>
+        <details className="form-group pform__extra" open={!!(form.nutrition || form.ingredients)}>
+          <summary>{t('store.form.extra', 'Valeurs nutritionnelles et ingrédients (optionnel)')}</summary>
+          <label htmlFor="pf-nutri">{t('store.form.nutrition', 'Valeurs nutritionnelles, une par ligne')}</label>
+          <textarea id="pf-nutri" rows={4} maxLength={2000} value={form.nutrition || ''} onChange={(e) => set('nutrition', e.target.value)}
+            placeholder={'Portion : 30 g\nProtéines : 24 g\nGlucides : 3 g\nLipides : 1,5 g'} />
+          <label htmlFor="pf-ingr" className="pform__mt">{t('store.form.ingredients', 'Ingrédients')}</label>
+          <textarea id="pf-ingr" rows={3} maxLength={2000} value={form.ingredients || ''} onChange={(e) => set('ingredients', e.target.value)}
+            placeholder="Ex : isolat de protéines de lactosérum, cacao, arôme…" />
+          <small className="pform__hint">{t('store.form.extraHint', 'Affichés sur la fiche du produit seulement s’ils sont remplis. Les goûts se gèrent plus bas (stock par goût).')}</small>
+        </details>
       </section>
 
       {/* Price */}
@@ -371,6 +421,7 @@ export default function Boutique() {
     if (location.state?.activeTab) return location.state.activeTab;
     const params = new URLSearchParams(location.search);
     if (params.get('tab') === 'commandes') return 'commandes';
+    if (params.get('tab') === 'relances') return 'relances';
     return 'products';
   });
   
@@ -408,6 +459,7 @@ export default function Boutique() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'superadmin';
   const [shopSettingsOpen, setShopSettingsOpen] = useState(false);
+  const [followCount, setFollowCount] = useState(0);
   const pendingCount = commandes.filter((c) => c.status === 'pending').length;
   const lowStock = products.filter((p) => p.stock <= 5);
 
@@ -493,7 +545,26 @@ export default function Boutique() {
           {t('store.tabs.orders', 'Commandes')}
           {pendingCount > 0 && <span className="store-tab-badge">{pendingCount}</span>}
         </button>
+        <button
+          className={`store-tab-btn ${activeTab === 'relances' ? 'active' : ''}`}
+          onClick={() => setActiveTab('relances')}
+        >
+          <BellRing size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
+          {t('store.tabs.followUps', 'À relancer')}
+          {followCount > 0 && <span className="store-tab-badge">{followCount}</span>}
+        </button>
+        {isSuperAdmin && (
+          <button
+            className={`store-tab-btn ${activeTab === 'packs' ? 'active' : ''}`}
+            onClick={() => setActiveTab('packs')}
+          >
+            <Package size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
+            {t('store.tabs.packs', 'Packs & promos')}
+          </button>
+        )}
       </div>
+      {/* Counts the customers to message, even before the tab is opened. */}
+      {activeTab !== 'relances' && <span hidden><ShopFollowUps onCount={setFollowCount} /></span>}
 
       {activeTab === 'products' ? (
         <>
@@ -581,6 +652,10 @@ export default function Boutique() {
             )}
           </div>
         </>
+      ) : activeTab === 'relances' ? (
+        <ShopFollowUps onCount={setFollowCount} />
+      ) : activeTab === 'packs' && isSuperAdmin ? (
+        <ShopPacksPromos products={products} />
       ) : (
         <OrdersPanel commandes={commandes} setCommandes={setCommandes} gymName={gymSettings?.name?.trim()} />
       )}

@@ -188,10 +188,36 @@ export const resetStaffPassword = (id) => api.post(`/permissions/users/${id}/res
 
 // ─── Online shop (public, no login) ───────────────────────────────────────────
 export const getShopInfo = () => api.get('/shop/info').then(r => r.data)
+export const getShopLegal = (slug, lang) => api.get(`/shop/legal/${slug}`, { params: { lang } }).then(r => r.data)
 export const getShopProducts = () => api.get('/shop/products').then(r => r.data)
+// The catalogue is asked for as soon as a shop page opens (App.jsx), while the shop's code is still downloading.
+let shopProductsEarly = null
+export const prefetchShopProducts = () => {
+  if (!shopProductsEarly) shopProductsEarly = getShopProducts()
+  shopProductsEarly.catch(() => { shopProductsEarly = null })
+}
+export const takeShopProducts = () => {
+  const early = shopProductsEarly
+  shopProductsEarly = null
+  return early || getShopProducts()
+}
 export const getShopProduct = (id) => api.get(`/shop/products/${id}`).then(r => r.data)
 export const createShopOrder = (data) => api.post('/shop/orders', data).then(r => r.data)
 export const trackShopOrder = (data) => api.post('/shop/orders/track', data).then(r => r.data)
+export const getShopPacks = () => api.get('/shop/packs').then(r => r.data)
+export const getShopPromos = () => api.get('/shop/promos').then(r => r.data)
+export const createStockAlert = (data) => api.post('/shop/alerts', data).then(r => r.data)
+// Staff side of the shop extras
+export const getAdminPacks = () => api.get('/shop-admin/packs').then(r => r.data)
+export const saveAdminPack = (data) => (data.id ? api.put(`/shop-admin/packs/${data.id}`, data) : api.post('/shop-admin/packs', data)).then(r => r.data)
+export const deleteAdminPack = (id) => api.delete(`/shop-admin/packs/${id}`)
+export const getAdminPromos = () => api.get('/shop-admin/promos').then(r => r.data)
+export const saveAdminPromo = (data) => (data.id ? api.put(`/shop-admin/promos/${data.id}`, data) : api.post('/shop-admin/promos', data)).then(r => r.data)
+export const deleteAdminPromo = (id) => api.delete(`/shop-admin/promos/${id}`)
+export const getAdminAlerts = () => api.get('/shop-admin/alerts').then(r => r.data)
+export const markAlertDone = (id) => api.post(`/shop-admin/alerts/${id}/done`)
+export const getAdminReminders = () => api.get('/shop-admin/reminders').then(r => r.data)
+export const markReminderDone = (id) => api.post(`/shop-admin/reminders/${id}/done`)
 // Share this link rather than /shop?p=ID: this page gives WhatsApp and Instagram the product's preview.
 export const updateCommande = (id, data) => api.patch(`/commandes/${id}/status`, data).then(r => r.data)
 
