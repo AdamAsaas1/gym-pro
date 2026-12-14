@@ -5,6 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
 import { LEGAL_SLUGS, legalLabel, legalPath } from '../shopUrls';
 
+// The phone number inside a sentence stays left to right and on one line ("+212 6 65 08 81 99" in Arabic).
+const withPhone = (text, phone) => (phone && text.includes(phone)
+  ? text.split(phone).flatMap((part, i) => (i ? [<bdi key={i} dir="ltr" style={{ whiteSpace: 'nowrap' }}>{phone}</bdi>, part] : [part]))
+  : text);
+
 export default function ShopLegal({ slug, doc, failed, onShop, onOpen }) {
   const { t, i18n } = useTranslation();
   const title = useRef(null);
@@ -22,8 +27,8 @@ export default function ShopLegal({ slug, doc, failed, onShop, onOpen }) {
       {doc?.sections.map((s) => (
         <section key={s.h}>
           <h2>{s.h}</h2>
-          {s.p.map((p) => <p key={p}>{p}</p>)}
-          {s.li.length > 0 && <ul>{s.li.map((li) => <li key={li}>{li}</li>)}</ul>}
+          {s.p.map((p) => <p key={p}>{withPhone(p, doc.phone)}</p>)}
+          {s.li.length > 0 && <ul>{s.li.map((li) => <li key={li}>{withPhone(li, doc.phone)}</li>)}</ul>}
         </section>
       ))}
       <nav className="rk-legal__more" aria-label={t('shop.legalTitle', 'Informations')}>
