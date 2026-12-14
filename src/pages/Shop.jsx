@@ -1093,9 +1093,9 @@ export default function Shop() {
             onSearch={() => setSearchOpen(true)}
             wa={wa}
           />
-        ) : <StoryBubbles groups={storyGroups} onOpen={(i) => { setStoryAt(i); whoosh(); }} />}
+        ) : <StoryBubbles groups={storyGroups} waiting={!loaded && !loadError} onOpen={(i) => { setStoryAt(i); whoosh(); }} />}
         {!missing && <RackHero
-          items={heroList} gymName={gymName} city={city} wa={wa} demoted={!!detail || tagH1}
+          items={heroList} gymName={gymName} city={city} wa={wa} demoted={!!detail || tagH1} waiting={!loaded && !loadError}
           onOpen={openProduct}
           onAdd={(p, el) => (hasVariants(p) ? openProduct(p) : add(p, 1, el))}
           onShop={() => goTo('catalogue')}
@@ -1544,7 +1544,7 @@ function HeroProducts({ items, onOpen }) {
 
 // Hero: "Charge ta barre." and a real lime plate. Turning the plate (drag, swipe, tap, arrows)
 // changes the product standing in front of it; it also turns on its own every 8 seconds.
-function RackHero({ items, gymName, city, wa, demoted, onOpen, onAdd, onShop }) {
+function RackHero({ items, gymName, city, wa, demoted, waiting = false, onOpen, onAdd, onShop }) {
   const { t } = useTranslation();
   const [idx, setIdx] = useState(0);
   const [ready, setReady] = useState(false);
@@ -1624,6 +1624,14 @@ function RackHero({ items, gymName, city, wa, demoted, onOpen, onAdd, onShop }) 
           <ProductImage src={p.image_url} alt={p.name} name={p.name} category={p.category} cut priority />
         </button>
       )}
+      {/* While the catalogue loads, the price and the hint keep their place (invisible), so nothing
+          under them moves when the first product arrives (wide screens, where they are in the flow). */}
+      {!p && waiting && (
+        <div className="rk-hero__tag is-wait" aria-hidden="true">
+          <span className="rk-hero__price"><b>0 DH</b></span>
+          <span className="rk-hero__name">&nbsp;</span>
+        </div>
+      )}
       {p && (
         <div className="rk-hero__tag">
           <span className="rk-hero__price">{pct > 0 && <s>{fmt(p.price)}</s>}<b>{fmt(unitPrice(p))}</b></span>
@@ -1636,6 +1644,7 @@ function RackHero({ items, gymName, city, wa, demoted, onOpen, onAdd, onShop }) 
           : <button className="ps-btn rk-btn" onClick={onShop}>{t('shop.shopNow', 'Découvrir la boutique')}</button>}
         {wa && p && <a className="rk-wa" href={waLink(wa, t('shop.waHero', 'Bonjour, je voudrais : {{name}} ({{price}}). {{link}}', { name: p.name, price: fmt(unitPrice(p)), link: productLink(p) }))} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={22} /></a>}
       </div>
+      {!items.length && waiting && <p className="rk-hero__hint is-wait" aria-hidden="true"><RotateCw size={16} /> &nbsp;</p>}
       {items.length > 1 && (
         <p className="rk-hero__hint"><RotateCw size={16} /> {t('shop.turnHint', 'Tourne le disque')} <span>{items.map((x, i) => <i key={x.id} className={i === idx ? 'is-on' : ''} />)}</span></p>
       )}

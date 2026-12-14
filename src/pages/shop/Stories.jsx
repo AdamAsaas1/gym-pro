@@ -10,8 +10,17 @@ const SEEN_KEY = 'asaas_shop_stories_seen_v1';
 const DUR = 5200;
 const readSeen = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY)) || {}; } catch { return {}; } };
 
-export function StoryBubbles({ groups, onOpen }) {
+export function StoryBubbles({ groups, onOpen, waiting = false }) {
   const [seen] = useState(readSeen);
+  // While the catalogue loads, empty bubbles hold the row's place: the hero under it no longer
+  // jumps down when the products arrive (it was most of the page's layout shift on a slow phone).
+  if (!groups.length && waiting) {
+    return (
+      <div className="rk-stories is-wait" aria-hidden="true">
+        {Array.from({ length: 6 }, (_, i) => <span key={i} className="rk-st"><i /><b /></span>)}
+      </div>
+    );
+  }
   if (!groups.length) return null;
   return (
     <div className="rk-stories" role="list">
