@@ -706,8 +706,12 @@ a.ps-card__name { color: var(--ps-ink); }
 .ps-footer__col address { display: flex; align-items: flex-start; gap: 8px; font-style: normal; color: var(--ps-ink-2); line-height: 1.5; }
 .ps-footer__col address svg, .ps-footer__hours svg { flex: none; margin-top: 2px; }
 .ps-footer__route { color: var(--ps-lime) !important; font-weight: 600; }
-.ps-footer__hours { display: flex; align-items: flex-start; gap: 8px; }
-.ps-footer__hours > span { display: grid; gap: 2px; }
+.ps-footer__hours { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; color: var(--ps-ink-2); font-size: .92rem; line-height: 1.4; }
+.ps-footer__hours dl { display: grid; gap: 7px; margin: 0; }
+.ps-footer__hours dt { color: var(--ps-ink); font-weight: 600; }
+.ps-footer__hours dt::first-letter { text-transform: uppercase; }
+.ps-footer__hours dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ps:lang(ar) .ps-footer__hours dd { text-align: right; }
 .ps-footer__legal { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
 .ps-footer__legal nav { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .ps-footer__legal a { display: inline-flex; align-items: center; min-height: 32px; color: var(--ps-ink-2); text-decoration: none; }

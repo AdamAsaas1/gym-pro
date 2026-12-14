@@ -263,12 +263,25 @@ const waNumber = (phone) => {
 // "212665088199" -> "+212 6 65 08 81 99", the way a Moroccan mobile number is read.
 const phoneText = (number) => (/^2126\d{8}$|^2127\d{8}$|^2125\d{8}$/.test(number || '')
   ? `+212 ${number[3]} ${number.slice(4).match(/../g).join(' ')}` : number ? `+${number}` : '');
-// The gym's hours from the API ({days: ['Monday', …], opens, closes}): "lundi – samedi : 07:00 – 23:00".
+// The gym's hours from the API ([{days: ['Monday', …], opens: '18:30', closes: '00:30'}]), one line per
+// group of days with its time slots: "lundi, mercredi : 11h – 16h, 18h30 – 00h30" ("…: 11:00 – 16:00…" in Arabic).
 const DAY_INDEX = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 0 };
 const dayName = (day, lang) => new Date(2024, 0, 7 + DAY_INDEX[day]).toLocaleDateString(lang === 'ar' ? 'ar-MA' : 'fr-FR', { weekday: 'long' });
-const hoursLine = (h, lang) => {
-  const days = h.days.length > 2 ? `${dayName(h.days[0], lang)} – ${dayName(h.days[h.days.length - 1], lang)}` : h.days.map((d) => dayName(d, lang)).join(', ');
-  return `${days} : ${h.opens} – ${h.closes}`;
+const clock = (hm, lang) => {
+  if (lang === 'ar') return hm;
+  const [h, m] = hm.split(':');
+  return `${h === '00' ? '00' : Number(h)}h${m === '00' ? '' : m}`;
+};
+const hoursLines = (hours, lang) => {
+  const groups = [];
+  hours.forEach((h) => {
+    const key = h.days.join();
+    let g = groups.find((x) => x.key === key);
+    if (!g) { g = { key, days: h.days, slots: [] }; groups.push(g); }
+    g.slots.push(`${clock(h.opens, lang)} – ${clock(h.closes, lang)}`);
+  });
+  const sep = lang === 'ar' ? '، ' : ', ';
+  return groups.map((g) => ({ key: g.key, days: g.days.map((d) => dayName(d, lang)).join(sep), slots: g.slots.join(' · ') })); // times read left to right
 };
 const waLink = (number, text) => `https://wa.me/${number}?text=${encodeURIComponent(plainText(text))}`;
 
@@ -1201,7 +1214,12 @@ export default function Shop() {
             <address><MapPin size={17} aria-hidden="true" /> <span>{(isAr ? info?.address_ar : info?.address) || `${gymName}, ${city}`}</span></address>
             {info?.maps_url && <a className="ps-footer__route" href={info.maps_url} target="_blank" rel="noreferrer"><Navigation size={17} aria-hidden="true" /> {t('shop.route', 'Itinéraire')}</a>}
             {info?.hours?.length > 0 && (
-              <p className="ps-footer__hours"><Clock3 size={17} aria-hidden="true" /> <span>{info.hours.map((h) => <span key={h.days.join()}>{hoursLine(h, i18n.language)}</span>)}</span></p>
+              <div className="ps-footer__hours">
+                <Clock3 size={17} aria-hidden="true" />
+                <dl aria-label={t('shop.hoursTitle', 'Horaires de la salle')}>
+                  {hoursLines(info.hours, i18n.language).map((g) => <div key={g.key}><dt>{g.days}</dt><dd dir="ltr">{g.slots}</dd></div>)}
+                </dl>
+              </div>
             )}
           </div>
         </div>
