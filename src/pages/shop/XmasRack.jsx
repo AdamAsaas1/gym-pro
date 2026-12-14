@@ -20,6 +20,9 @@ const pct = (p) => Math.round((1 - p.promo / p.price) * 100);
 // top, so a peg can hold it there. Only same-origin cut-outs can be read; others keep defaults.
 // An amount in dirhams, kept in order inside the sentence ("210 درهم" in Arabic).
 const dh = money;
+// A product photo from the API in a width for the screen (a smaller WebP copy, see the API's
+// photo_sizes.py); other addresses (cut-outs, static files) stay as they are.
+const sized = (src, w) => (/\/shop\/products\/\d+\/images\/\d+\?v=/.test(src || '') ? `${src}&w=${w}` : src);
 
 function readPhoto(src, isCut) {
   return new Promise((resolve) => {
@@ -67,7 +70,9 @@ function useGarments(items, cutUrl) {
     items.forEach((p) => {
       getShopProduct(p.id).catch(() => null).then(async (d) => {
         const srcs = d?.images?.length ? d.images : [p.image_url].filter(Boolean);
-        const photos = (await Promise.all(srcs.map((s) => { const c = cutUrl(s); return readPhoto(c || s, !!c); }))).filter(Boolean);
+        // Proportions are read on small copies (every photo of the product is looked at); the two
+        // kept are then shown in a width for the rack.
+        const photos = (await Promise.all(srcs.map((s) => { const c = cutUrl(s); return readPhoto(c || sized(s, 320), !!c).then((r) => r && { ...r, src: c || sized(s, 800) }); }))).filter(Boolean);
         if (!live || !photos.length) return;
         const byRatio = [...photos].sort((a, b) => b.ratio - a.ratio);
         const flat = byRatio[0];
@@ -137,11 +142,16 @@ function Snow({ host }) {
       const speed = { far: 16, mid: 34, crystal: 30, near: 62 }[kind] * (0.75 + Math.random() * 0.5);
       return { kind, size, speed, x: Math.random() * w, y: y ?? Math.random() * h, ph: Math.random() * 6.3, rot: Math.random() * 6.3, spin: (Math.random() - 0.5) * 1.2, o: kind === 'near' ? 0.5 + Math.random() * 0.25 : 0.55 + Math.random() * 0.45 };
     };
+    // Only a real change of size resizes the canvas (that clears and reallocates it); the flakes
+    // already falling stay, a few are added or removed to keep the same density.
     const fit = () => {
-      w = box.clientWidth; h = box.clientHeight;
+      const nw = box.clientWidth; const nh = box.clientHeight;
+      if (nw === w && nh === h) return;
+      w = nw; h = nh;
       cv.width = w * dpr; cv.height = h * dpr; cv.style.width = `${w}px`; cv.style.height = `${h}px`;
       const n = Math.round(Math.min(140, (w * h) / 4200));
-      flakes = Array.from({ length: n }, () => make());
+      flakes = flakes.filter((f) => f.x <= w + 30 && f.y <= h + 30).slice(0, n);
+      while (flakes.length < n) flakes.push(make());
     };
     const draw = (t) => {
       const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
@@ -158,13 +168,18 @@ function Snow({ host }) {
       }
       if (seen) raf = requestAnimationFrame(draw);
     };
-    fit();
-    const ro = new ResizeObserver(fit); ro.observe(box);
-    if (reduced()) { draw(0); return () => ro.disconnect(); }
+    // The canvas is sized (and drawn) only once the section is on screen: sizing it is costly and
+    // the section's height still changes while the page loads.
+    const ro = new ResizeObserver(() => { if (seen) fit(); }); ro.observe(box);
+    if (reduced()) {
+      const once = new IntersectionObserver(([e]) => { if (e.isIntersecting) { fit(); draw(0); once.disconnect(); } });
+      once.observe(box);
+      return () => { once.disconnect(); ro.disconnect(); };
+    }
     const io = new IntersectionObserver(([e]) => {
       seen = e.isIntersecting;
       cancelAnimationFrame(raf);
-      if (seen) { last = 0; raf = requestAnimationFrame(draw); }
+      if (seen) { fit(); last = 0; raf = requestAnimationFrame(draw); }
     });
     io.observe(box);
     return () => { io.disconnect(); ro.disconnect(); cancelAnimationFrame(raf); };

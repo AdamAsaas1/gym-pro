@@ -24,7 +24,17 @@ const shopPreload = () => ({
     const css = [...new Set(js.flatMap((f) => [...(bundle[f]?.viteMetadata?.importedCss || [])]))];
     this.emitFile({
       type: 'asset', fileName: 'shop-i18n/preload.json',
-      source: JSON.stringify({ js: js.map((f) => `/${f}`), css: css.map((f) => `/${f}`), cutouts: JSON.parse(readFileSync('src/pages/shop/cutouts.json', 'utf8')) }),
+      source: JSON.stringify({
+        js: js.map((f) => `/${f}`),
+        css: css.map((f) => `/${f}`),
+        // The shop's own fonts (src/fonts.css), so the first layout already has them: no second one
+        // when they arrive. Arabic pages need the Kufi letters too.
+        fonts: {
+          fr: ['/fonts/big-shoulders-display-700-900-latin.woff2', '/fonts/onest-400-700-latin.woff2'],
+          ar: ['/fonts/big-shoulders-display-700-900-latin.woff2', '/fonts/noto-kufi-arabic-400-700-arabic.woff2'],
+        },
+        cutouts: JSON.parse(readFileSync('src/pages/shop/cutouts.json', 'utf8')),
+      }),
     })
   },
 })

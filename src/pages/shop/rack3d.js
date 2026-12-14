@@ -124,7 +124,7 @@ function plate({ big = '20', small = 'KG', lime = false, th = 0.26 } = {}) {
 
 /* ---------- renderer, lights, render loop ---------- */
 function renderer(canvas, dpr = DPR) {
-  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
   r.setPixelRatio(dpr); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.outputColorSpace = THREE.SRGBColorSpace;
   return r;
 }

@@ -10,7 +10,7 @@ import { getShopInfo, getShopLegal, getShopProducts, takeShopProducts, getShopPr
 import { SHOP_ORIGIN, LEGAL_SLUGS, langFromPath, legalLabel, legalPath, legalSlug, linkedProductId, productLink, productPath, queryWithoutProduct, shopBase, unknownShopPath } from './shopUrls';
 import { createSearch, fold, highlight } from './shopSearch';
 import { CartBar, HeroPlate } from './shop/RackParts';
-import { usePlateImages } from './shop/rackHooks';
+import { usePauseOffscreen, usePlateImages } from './shop/rackHooks';
 import { StoryBubbles, StoryViewer } from './shop/Stories';
 import { clank, isMuted, onMuteChange, puff, puffAt, setMuted, whoosh } from './shop/fx';
 import CUTOUTS from './shop/cutouts.json';
@@ -266,7 +266,12 @@ const phoneText = (number) => (/^2126\d{8}$|^2127\d{8}$|^2125\d{8}$/.test(number
 // The gym's hours from the API ([{days: ['Monday', …], opens: '18:30', closes: '00:30'}]), one line per
 // group of days with its time slots: "lundi, mercredi : 11h – 16h, 18h30 – 00h30" ("…: 11:00 – 16:00…" in Arabic).
 const DAY_INDEX = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 0 };
-const dayName = (day, lang) => new Date(2024, 0, 7 + DAY_INDEX[day]).toLocaleDateString(lang === 'ar' ? 'ar-MA' : 'fr-FR', { weekday: 'long' });
+const DAY_NAMES = new Map(); // toLocaleDateString builds a formatter each call: once per day and language
+const dayName = (day, lang) => {
+  const key = `${lang}:${day}`;
+  if (!DAY_NAMES.has(key)) DAY_NAMES.set(key, new Date(2024, 0, 7 + DAY_INDEX[day]).toLocaleDateString(lang === 'ar' ? 'ar-MA' : 'fr-FR', { weekday: 'long' }));
+  return DAY_NAMES.get(key);
+};
 const clock = (hm, lang) => {
   if (lang === 'ar') return hm;
   const [h, m] = hm.split(':');
@@ -381,6 +386,7 @@ const cutUrl = (src) => {
 // Clothing and accessories: the same photo with the product on a plain black studio background
 // (public/shop-black, made once and checked like the cut-outs). Without one, the photo as it is.
 const BLACK_KEYS = new Set(BLACKOUTS);
+const API_PHOTO = /\/shop\/products\/\d+\/images\/\d+\?v=/;
 const blackUrl = (src) => {
   const m = src && src.match(/\/shop\/products\/(\d+)\/images\/(\d+)\?v=([\w-]+)/);
   const key = m && `${m[1]}-${m[2]}-${m[3]}`;
@@ -391,12 +397,14 @@ const blackUrl = (src) => {
 // With `cut`, the cut-out version is shown on the dark page; a photo without one keeps its own
 // background inside a light label. `priority`: the hero's photo, the page's largest paint (LCP),
 // fetched first and never lazily (the server also preloads it, see shop_pages.py _hero_preload).
-function ProductImage({ src, alt, name, category, cut, priority = false }) {
+// `w`: the width asked of the API for a photo shown without cut-out (a smaller WebP copy).
+function ProductImage({ src, alt, name, category, cut, priority = false, w = 640 }) {
   const [broken, setBroken] = useState(false);
   const [raw, setRaw] = useState(false);
   const [plain, setPlain] = useState(false); // the black-background file failed: show the photo itself
   const cutSrc = cut && !raw ? cutUrl(src) : null;
-  const rawSrc = (!plain && blackUrl(src)) || src;
+  const black = !plain && blackUrl(src);
+  const rawSrc = black || (API_PHOTO.test(src || '') && !plain ? `${src}&w=${w}` : src);
   const onRawError = () => (rawSrc !== src ? setPlain(true) : setBroken(true));
   const load = priority ? { loading: 'eager', fetchPriority: 'high' } : { loading: 'lazy', decoding: 'async' };
   if (src && !broken && cut) {
@@ -543,6 +551,8 @@ export default function Shop() {
   const [muted, setMutedState] = useState(isMuted);
   useEffect(() => onMuteChange(setMutedState), []);
   usePlateImages();
+  const shopRoot = useRef(null);
+  usePauseOffscreen(shopRoot);
   // The shop's title, sent by the server with /shop ("Compléments alimentaires… | ASAASpro").
   // Arriving on a product page, the server sent that product's title instead.
   const pageTitle = useRef(linkedProductId(window.location) == null && !unknownShopPath(window.location.pathname) && !legalSlug(window.location.pathname) && document.title.includes('|')
@@ -705,6 +715,25 @@ export default function Shop() {
   }, [t, i18n.language]);
   const engine = useMemo(() => createSearch(products, catLabel), [products, catLabel]);
 
+  // The catalogue's first cards come with the page; the others when the visitor gets near (or uses
+  // a filter): building ~70 cards at once kept a phone busy for a second while the page opened.
+  const [gridAll, setGridAll] = useState(() => window.location.search.length > 1 || window.scrollY > 0);
+  const gridMore = useRef(null);
+  useEffect(() => {
+    if (gridAll) return undefined;
+    const el = gridMore.current;
+    if (!el || !('IntersectionObserver' in window)) { setGridAll(true); return undefined; }
+    // Watched from the first scroll: while the page loads (photos not there yet) it is still short
+    // and the end of the first cards looks close.
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) setGridAll(true); }, { rootMargin: '1200px 0px' });
+    const start = () => io.observe(el);
+    window.addEventListener('scroll', start, { once: true, passive: true });
+    return () => { window.removeEventListener('scroll', start); io.disconnect(); };
+  }, [gridAll, loaded]);
+  useEffect(() => {
+    if (category !== 'all' || tag || query || onlyStock || onlyPromo || onlyFav || sort !== 'featured') setGridAll(true);
+  }, [category, tag, query, onlyStock, onlyPromo, onlyFav, sort]);
+
   const visible = useMemo(() => {
     // With a search, the catalogue keeps only what the search finds, best matches first.
     const rank = query.trim() ? new Map(engine.search(query).map((r, i) => [r.p.id, i])) : null;
@@ -800,16 +829,21 @@ export default function Shop() {
       const left = (window.innerWidth - w) / 2; const bottom = window.innerHeight - 14;
       const under = (el) => !el.closest('.rk-wb, .ps-wafab') && el.closest('button, a[href], input, select, textarea, [role="button"], [role="slider"]');
       let blocked = false;
-      for (let y = bottom - 4; y > bottom - h - 6 && !blocked; y -= 14) {
-        for (let x = left + 4; x < left + w && !blocked; x += 18) blocked = document.elementsFromPoint(x, y).some(under);
-      }
+      // Every 12 px over the whole banner, its right edge and the 14 px its entrance bounces up included.
+      const top = bottom - h - 14;
+      const ys = []; for (let y = bottom - 3; y > top; y -= 12) ys.push(y); ys.push(top + 1);
+      const xs = []; for (let x = left + 3; x < left + w; x += 16) xs.push(x); xs.push(left + w - 2);
+      for (const y of ys) for (const x of xs) if (!blocked) blocked = document.elementsFromPoint(x, y).some(under);
       setWbBlocked(blocked);
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(look); };
     look();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
-    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); if (frame) cancelAnimationFrame(frame); };
+    // The page also moves without a scroll: the rest of the catalogue arriving, photos loading.
+    const ro = 'ResizeObserver' in window ? new ResizeObserver(onScroll) : null;
+    ro?.observe(document.body);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); ro?.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, [welcome]);
   const subtotal = lines.reduce((s, l) => s + unitPrice(l.product) * l.qty, 0);
 
@@ -973,11 +1007,11 @@ export default function Shop() {
   ].filter(Boolean);
 
   return (
-    <div className="shop ps" dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'fr'}>
+    <div ref={shopRoot} className="shop ps" dir={isAr ? 'rtl' : 'ltr'} lang={isAr ? 'ar' : 'fr'}>
       <header className="ps-header">
         <div className="ps-header__row">
           <button className="ps-logo" onClick={() => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })} aria-label={SHOP_NAME}>
-            <img src={info?.logo_base64 || '/logo_asaas.jpg'} alt={SHOP_NAME} />
+            <img src={info?.logo_base64 || '/logo_asaas-128.webp'} alt={SHOP_NAME} />
             <span>ASAAS<em>pro</em></span>
           </button>
           <nav className="ps-nav" aria-label={t('shop.menu', 'Menu')}>
@@ -1149,7 +1183,7 @@ export default function Shop() {
               </div>
             )}
             {!loaded && !loadError && Array.from({ length: 4 }, (_, i) => <div key={i} className="ps-card ps-card--skeleton" aria-hidden="true" />)}
-            {visible.map((p) => <ProductCard key={p.id} {...cardProps(p)} />)}
+            {(gridAll ? visible : visible.slice(0, 8)).map((p) => <ProductCard key={p.id} {...cardProps(p)} />)}
             {loaded && !loadError && products.length > 0 && visible.length === 0 && (
               <div className="ps-empty">
                 <p>{onlyFav ? t('shop.noFav', 'Aucun favori pour le moment. Touchez le cœur d’un produit pour le garder ici.') : t('shop.noResult', 'Aucun produit ne correspond.')}</p>
@@ -1158,6 +1192,7 @@ export default function Shop() {
             )}
             {loaded && !loadError && products.length === 0 && <div className="ps-empty"><p>{t('shop.emptyShop', 'Les produits arrivent bientôt.')}</p></div>}
           </div>
+          {!gridAll && <div ref={gridMore} className="ps-grid__more" aria-hidden="true" />}
         </section>
 
         {recentProducts.length > 0 && (
@@ -1184,7 +1219,7 @@ export default function Shop() {
       <footer id="contact" className="ps-footer">
         <div className="ps-footer__inner">
           <div className="ps-footer__brand">
-            <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas.jpg'} alt={SHOP_NAME} /><span aria-hidden="true">{SHOP_NAME}</span></span>
+            <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas-128.webp'} alt={SHOP_NAME} /><span aria-hidden="true">{SHOP_NAME}</span></span>
             <p>{t('shop.footerLine', 'Salle de sport et boutique de nutrition sportive à {{city}}.', { city })}</p>
             <button className="ps-lang ps-lang--wide" onClick={switchLang}>{isAr ? 'Français' : 'العربية'}</button>
           </div>
@@ -1252,7 +1287,7 @@ export default function Shop() {
         <div className="ps-overlay ps-overlay--left" onMouseDown={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
           <nav className="ps-menu" aria-label={t('shop.menu', 'Menu')}>
             <div className="ps-menu__head">
-              <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas.jpg'} alt={SHOP_NAME} /><span aria-hidden="true">{SHOP_NAME}</span></span>
+              <span className="ps-logo ps-logo--static"><img src={info?.logo_base64 || '/logo_asaas-128.webp'} alt={SHOP_NAME} /><span aria-hidden="true">{SHOP_NAME}</span></span>
               <button className="ps-iconbtn" onClick={() => setMenuOpen(false)} aria-label={t('shop.close', 'Fermer')}><X size={22} /></button>
             </div>
             <button className="ps-menu__search" onClick={() => { setMenuOpen(false); setSearchOpen(true); }}><Search size={18} /> {t('shop.searchPh', 'Rechercher un produit')}</button>
@@ -1926,14 +1961,14 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
           <div className={`ps-detail__gallery${images[current] && !cutUrl(images[current]) ? ' is-photo' : ''}`}>
             <div className="ps-detail__img">
               <span className="rk-disc is-lime" aria-hidden="true" />
-              <ProductImage key={images[current]} src={images[current]} alt={images.length > 1 ? `${p.name} — ${t('shop.photoView', 'vue')} ${current + 1}` : p.name} name={p.name} category={p.category} cut />
+              <ProductImage key={images[current]} src={images[current]} alt={images.length > 1 ? `${p.name} — ${t('shop.photoView', 'vue')} ${current + 1}` : p.name} name={p.name} category={p.category} cut w={1080} />
               {pct > 0 && <span className="ps-badge">-{pct}%</span>}
             </div>
             {images.length > 1 && (
               <div className="ps-thumbs">
                 {images.map((src, i) => (
                   <button key={i} aria-pressed={i === current} onClick={() => setCurrent(i)} aria-label={`${t('shop.photo', 'Photo')} ${i + 1}`}>
-                    <ProductImage src={src} alt={`${p.name} — ${t('shop.photoView', 'vue')} ${i + 1}`} name="" category={p.category} />
+                    <ProductImage src={src} alt={`${p.name} — ${t('shop.photoView', 'vue')} ${i + 1}`} name="" category={p.category} w={320} />
                   </button>
                 ))}
               </div>
@@ -1976,7 +2011,7 @@ function ProductDetail({ p, initialVariant, onPhotos, fav, onFav, onShare, wa, i
                     >
                       {flavourPhotos && (
                         <span className="ps-flavour__img" aria-hidden="true">
-                          <ProductImage src={photoOf(v) || images[0]} alt="" name="" category={p.category} />
+                          <ProductImage src={photoOf(v) || images[0]} alt="" name="" category={p.category} w={320} />
                         </span>
                       )}
                       {v.name}

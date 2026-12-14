@@ -6,18 +6,23 @@
 const RED = '#cf3329';
 const SNOW = '#eef3fb';
 
+// Each render ships a 320 px copy next to the 600 px original; srcset lets a phone or a
+// 1x screen take the light one while a 2-3x screen still gets enough pixels.
+const treeSet = (name) => `/xmas/${name}-320.webp 320w, /xmas/${name}.webp 600w`;
+
 export function Tree({ className = '' }) {
+  const sizes = className.includes('is-side') ? 'clamp(200px, 17vw, 300px)' : 'min(42vw, 200px)';
   return (
     <span className={`xm-tree ${className}`} aria-hidden="true">
-      <img src="/xmas/tree.webp" width="600" height="951" alt="" decoding="async" draggable="false" />
-      <img className="xm-tree__tw is-a" src="/xmas/tree-lights-a.webp" width="600" height="951" alt="" loading="lazy" decoding="async" draggable="false" />
-      <img className="xm-tree__tw is-b" src="/xmas/tree-lights-b.webp" width="600" height="951" alt="" loading="lazy" decoding="async" draggable="false" />
+      <img src="/xmas/tree.webp" srcSet={treeSet('tree')} sizes={sizes} width="600" height="951" alt="" decoding="async" draggable="false" />
+      <img className="xm-tree__tw is-a" src="/xmas/tree-lights-a.webp" srcSet={treeSet('tree-lights-a')} sizes={sizes} width="600" height="951" alt="" loading="lazy" decoding="async" draggable="false" />
+      <img className="xm-tree__tw is-b" src="/xmas/tree-lights-b.webp" srcSet={treeSet('tree-lights-b')} sizes={sizes} width="600" height="951" alt="" loading="lazy" decoding="async" draggable="false" />
     </span>
   );
 }
 
 export function Snowman({ className = '' }) {
-  return <img className={`xm-snowman ${className}`} src="/xmas/snowman.webp" width="480" height="599" alt="" loading="lazy" decoding="async" draggable="false" aria-hidden="true" />;
+  return <img className={`xm-snowman ${className}`} src="/xmas/snowman.webp" srcSet="/xmas/snowman-260.webp 260w, /xmas/snowman.webp 480w" sizes={className.includes('is-side') ? 'clamp(190px, 15vw, 260px)' : '118px'} width="480" height="599" alt="" loading="lazy" decoding="async" draggable="false" aria-hidden="true" />;
 }
 
 export function SantaHat() {
