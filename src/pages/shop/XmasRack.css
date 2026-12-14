@@ -64,7 +64,7 @@
   background: rgba(238, 241, 247, .06); box-shadow: inset 0 0 0 1px rgba(238, 241, 247, .1);
 }
 .xm__clock-t b { font: 900 1.7rem/1 var(--ps-display, sans-serif); font-family: 'Big Shoulders Display', 'Onest', sans-serif; color: #eef1f7; font-variant-numeric: tabular-nums; }
-.xm__clock-t small { color: var(--xm-ink-cool-2); font-size: .72rem; font-weight: 700; }
+.xm__clock-t small { color: var(--xm-ink-cool-2); font-size: .75rem; font-weight: 700; }
 .xm__clock-t > span:last-child b { color: var(--ps-lime); }
 
 /* ── The rail: a barbell across the whole track ── */
@@ -209,7 +209,7 @@
 .xm__sizes button:active:not(:disabled) { transform: scale(.94); }
 .xm__sizes button[aria-checked="true"] { background: var(--xm-paper-ink); border-color: var(--xm-paper-ink); color: var(--ps-lime); }
 .xm__sizes button:disabled { border-style: dashed; color: #9c9682; text-decoration: line-through; cursor: not-allowed; background: none; }
-.xm__sizes button small { font-size: .64rem; font-weight: 700; color: var(--xm-red); text-transform: uppercase; letter-spacing: .04em; }
+.xm__sizes button small { font-size: .75rem; font-weight: 700; color: var(--xm-red); text-transform: uppercase; letter-spacing: .04em; }
 .xm__sizes button[aria-checked="true"] small { color: #ffb4a8; }
 .xm__sizes.is-need [role="radiogroup"] { animation: xm-shake .45s cubic-bezier(.36, .07, .19, .97); }
 .xm__sizes.is-need legend { color: var(--xm-red); }

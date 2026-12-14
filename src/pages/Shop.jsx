@@ -16,7 +16,8 @@ import { clank, isMuted, onMuteChange, puff, puffAt, setMuted, whoosh } from './
 import CUTOUTS from './shop/cutouts.json';
 import BLACKOUTS from './shop/blackouts.json';
 import PRODUCTS_AR from './shop/products-ar.json';
-import { tagLabel } from './shop/shopTags';
+import { TAG_BY_SLUG, tagHeading, tagLabel, tagPageTitle } from './shop/shopTags';
+import { checkoutProblems, isShaker, orderCity, shakerUse } from './shop/checkoutRules';
 import { plainText } from './shop/plainText';
 import { money } from './shop/money';
 import XmasRack from './shop/XmasRack';
@@ -116,6 +117,34 @@ const setCanonical = (href) => {
   let link = document.querySelector('link[rel="canonical"]');
   if (!link) { link = document.createElement('link'); link.rel = 'canonical'; document.head.appendChild(link); }
   link.href = href;
+};
+// The same page in French and in Arabic, French as the default, as the server sends them (shop_pages.py
+// _head). frPath is the French address (/shop, /shop/p/12-whey, /shop?tag=creatine); null removes them (404).
+const setAlternates = (frPath) => {
+  document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove());
+  if (!frPath) return;
+  const arPath = frPath.replace(/^\/shop/, '/ar/shop');
+  [['fr', frPath], ['ar', arPath], ['x-default', frPath]].forEach(([code, path]) => {
+    const link = document.createElement('link');
+    link.rel = 'alternate'; link.hreflang = code; link.href = `${SHOP_ORIGIN}${path}`;
+    document.head.appendChild(link);
+  });
+};
+const setDescription = (text) => {
+  let meta = document.querySelector('meta[name="description"]');
+  if (!meta) { meta = document.createElement('meta'); meta.name = 'description'; document.head.appendChild(meta); }
+  meta.content = text;
+};
+// A tag's page (/shop?tag=creatine) has its own title, description and address for Google.
+const tagPageDescription = (slug, lang) => (lang === 'ar'
+  ? `${tagHeading(slug, lang)} في طنجة. الدفع عند الاستلام في كل المغرب (طنجة خلال 24 ساعة، والمدن الأخرى خلال 2 إلى 3 أيام)، والاستلام مجانًا من قاعة ASAAS Club.`
+  : `${tagHeading(slug, lang)} à Tanger. Paiement à la livraison partout au Maroc (Tanger en 24 h, autres villes en 2 à 3 jours), retrait gratuit à la salle ASAAS Club.`);
+// The shop's own description, built from its title like the server's (shop_pages.py _shop_texts).
+const shopDescription = (title, lang) => {
+  const heading = title.replace(/ \| [^|]+$/, '');
+  return lang === 'ar'
+    ? `${heading}. الدفع عند الاستلام في كل المغرب (طنجة خلال 24 ساعة، والمدن الأخرى خلال 2 إلى 3 أيام)، والاستلام مجانًا من قاعة ASAAS Club.`
+    : `${heading}. Paiement à la livraison partout au Maroc (Tanger en 24 h, autres villes en 2 à 3 jours), retrait gratuit à la salle ASAAS Club.`;
 };
 // A 404 stays out of search results; leaving it removes the tag again.
 const setNoindex = (on) => {
@@ -218,7 +247,6 @@ const cartKey = (productId, variantId) => (variantId ? `${productId}:${variantId
 const hasVariants = (p) => (p?.variants?.length || 0) > 0;
 // Cart amount from which delivery is free, set in the staff app ("Réglages boutique"). null: never.
 const freeShippingFrom = (info) => (info?.free_shipping_from > 0 ? info.free_shipping_from : null);
-const SHAKER = /shaker/i;
 // Clothing and accessories come in sizes, or colours when every option is named after one;
 // everything else (supplements) in flavours.
 const SIZED_CATEGORIES = ['clothing', 'accessories'];
@@ -555,8 +583,10 @@ export default function Shop() {
   usePauseOffscreen(shopRoot);
   // The shop's title, sent by the server with /shop ("Compléments alimentaires… | ASAASpro").
   // Arriving on a product page, the server sent that product's title instead.
-  const pageTitle = useRef(linkedProductId(window.location) == null && !unknownShopPath(window.location.pathname) && !legalSlug(window.location.pathname) && document.title.includes('|')
-    ? { lang: langFromPath(window.location.pathname), title: document.title } : null);
+  // A tag's page (/shop?tag=…) came with that tag's title instead: the shop's is then rebuilt here.
+  const pageTitle = useRef(linkedProductId(window.location) == null && !unknownShopPath(window.location.pathname) && !legalSlug(window.location.pathname)
+    && !TAG_BY_SLUG[readFilters(window.location.search).tag] && document.title.includes('|')
+    ? { lang: langFromPath(window.location.pathname), title: document.title, description: document.querySelector('meta[name="description"]')?.content } : null);
 
   const loadProducts = (first = false) => (first ? takeShopProducts() : getShopProducts())
     .then((list) => { setProducts(list); safeWrite(CATALOG_KEY, { at: Date.now(), list }); })
@@ -693,11 +723,17 @@ export default function Shop() {
     const shopTitle = pageTitle.current?.lang === lang ? pageTitle.current.title : (lang === 'ar' ? shopTitleAr(categories) : shopTitleFor(categories));
     const missingTitle = missing === 'product' ? t('shop.nfProduct', 'Ce produit n’est plus en ligne') : t('shop.nfPage', 'Page introuvable');
     const legalTitle = legal && `${legalDoc?.title || legalLabel(t, legal)} | ${SHOP_NAME}`;
-    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : missing ? `${missingTitle} | ${SHOP_NAME}` : legal ? legalTitle : shopTitle;
-    setCanonical(detail ? productLink(detail) : `${SHOP_ORIGIN}${legal ? legalPath(legal) : shopBase()}`);
+    const tagPage = !detail && !missing && !legal && TAG_BY_SLUG[tag] ? tag : null;
+    document.title = detail ? `${detail.name} | ${SHOP_NAME}` : missing ? `${missingTitle} | ${SHOP_NAME}` : legal ? legalTitle
+      : tagPage ? tagPageTitle(tagPage, lang, SHOP_NAME) : shopTitle;
+    // The French address of what is shown; the canonical is its version in the language shown.
+    const frPath = detail ? productPath(detail, 'fr') : legal ? legalPath(legal, 'fr') : tagPage ? `/shop?tag=${tagPage}` : '/shop';
+    setCanonical(`${SHOP_ORIGIN}${lang === 'ar' ? frPath.replace(/^\/shop/, '/ar/shop') : frPath}`);
     setNoindex(!!missing && !detail);
-    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((l) => l.remove()); // the server's, for the page it sent
-  }, [detail, categories, i18n.language, missing, legal, legalDoc, t]);
+    setAlternates(missing && !detail ? null : frPath);
+    if (tagPage) setDescription(tagPageDescription(tagPage, lang));
+    else if (!detail && !legal && !missing) setDescription(pageTitle.current?.lang === lang && pageTitle.current.description ? pageTitle.current.description : shopDescription(shopTitle, lang));
+  }, [detail, categories, i18n.language, missing, legal, legalDoc, tag, t]);
   // The legal page's text, again when the language changes.
   useEffect(() => {
     if (!legal) return undefined;
@@ -708,6 +744,8 @@ export default function Shop() {
       .catch(() => { if (live) setLegalFailed(true); });
     return () => { live = false; };
   }, [legal, i18n.language]);
+  // On a tag's page the catalogue's heading is the page's h1 (the hero's title steps down to an h2).
+  const tagH1 = !detail && !onlyFav && !!TAG_BY_SLUG[tag];
   const catLabel = useCallback((c) => t(`shop.categories.${c}`, CATEGORY_LABELS[c] || c), [t]);
   const goalLabel = useCallback((tg) => {
     const g = goalByTag(tg);
@@ -1057,7 +1095,7 @@ export default function Shop() {
           />
         ) : <StoryBubbles groups={storyGroups} onOpen={(i) => { setStoryAt(i); whoosh(); }} />}
         {!missing && <RackHero
-          items={heroList} gymName={gymName} city={city} wa={wa} demoted={!!detail}
+          items={heroList} gymName={gymName} city={city} wa={wa} demoted={!!detail || tagH1}
           onOpen={openProduct}
           onAdd={(p, el) => (hasVariants(p) ? openProduct(p) : add(p, 1, el))}
           onShop={() => goTo('catalogue')}
@@ -1144,7 +1182,9 @@ export default function Shop() {
 
         <section id="catalogue" className="ps-section">
           <div className="ps-section__head">
-            <h2>{onlyFav ? t('shop.favorites', 'Favoris') : tag ? goalLabel(tag) : category === 'all' ? t('shop.catalogue', 'Toute la boutique') : catLabel(category)}</h2>
+            {tagH1
+              ? <h1>{tagHeading(tag, i18n.language)}</h1>
+              : <h2>{onlyFav ? t('shop.favorites', 'Favoris') : tag ? goalLabel(tag) : category === 'all' ? t('shop.catalogue', 'Toute la boutique') : catLabel(category)}</h2>}
             <span className="ps-muted">{t('shop.nResults', '{{count}} produit(s)', { count: visible.length })}</span>
           </div>
 
@@ -2110,16 +2150,17 @@ function FreeShippingMeter({ subtotal, freeFrom }) {
   );
 }
 
-// A protein in the cart and no shaker yet: offer the shakers in stock, cheapest first.
+// A powder in the cart and no shaker yet: offer the shakers in stock, cheapest first.
 function CartUpsell({ products, lines, left, onAdd, onOpen }) {
   const { t } = useTranslation();
-  if (!lines.some((l) => l.product.category === 'supplements') || lines.some((l) => SHAKER.test(l.product.name))) return null;
-  const picks = products.filter((p) => SHAKER.test(p.name) && p.in_stock).sort((a, b) => unitPrice(a) - unitPrice(b)).slice(0, 3);
+  const use = shakerUse(lines);
+  if (!use) return null;
+  const picks = products.filter((p) => isShaker(p) && p.in_stock).sort((a, b) => unitPrice(a) - unitPrice(b)).slice(0, 3);
   if (!picks.length) return null;
   return (
     <section className="ps-upsell" aria-labelledby="ps-upsell-title">
       <h3 id="ps-upsell-title">{t('shop.upsellTitle', 'Ajoutez un shaker')}</h3>
-      <p>{t('shop.upsellSub', 'Pour mélanger votre protéine sans grumeaux.')}</p>
+      <p>{use === 'protein' ? t('shop.upsellSub', 'Pour mélanger votre protéine sans grumeaux.') : t('shop.upsellSubOther', 'Pour mélanger votre complément sans grumeaux.')}</p>
       <ul className="ps-upsell__list">
         {picks.map((p) => (
           <li key={p.id} className="ps-upsell__item">
@@ -2219,7 +2260,7 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
   useEscape(onBack);
 
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: '' })); };
-  const city = form.city === '__other' ? form.otherCity.trim() : form.city;
+  const city = orderCity(form);
   const isLocal = norm(city) === norm(info?.local_city || 'Tanger');
   const baseFee = form.delivery === 'pickup' ? 0 : (isLocal ? info?.fee_local ?? 20 : info?.fee_other ?? 35);
   // Same rule as the server, which recomputes it when the order arrives.
@@ -2229,17 +2270,17 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
   const fee = freeReached ? 0 : baseFee;
   const total = goods + fee;
 
+  // The rules live in shop/checkoutRules.js (tested by `npm test`); here, their messages.
+  const MESSAGES = {
+    name: () => t('shop.errName', 'Indiquez votre nom complet'),
+    phone: () => t('shop.errPhone', 'Numéro marocain invalide (ex : 06 12 34 56 78)'),
+    otherCity: () => t('shop.errOtherCity', 'Écrivez le nom de votre ville'),
+    city: () => t('shop.errCity', 'Indiquez votre ville'),
+    address: () => t('shop.errAddress', 'Indiquez votre adresse de livraison'),
+  };
   const validate = () => {
-    const e = {};
-    if (form.name.trim().replace(/\s+/g, ' ').length < 2) e.name = t('shop.errName', 'Indiquez votre nom complet');
-    const digits = form.phone.replace(/[\s\-.()]/g, '');
-    if (!/^(?:\+212|00212|0)[5-7]\d{8}$/.test(digits)) e.phone = t('shop.errPhone', 'Numéro marocain invalide (ex : 06 12 34 56 78)');
-    if (form.delivery === 'delivery') {
-      if (form.city === '__other' && !city) e.city = t('shop.errOtherCity', 'Écrivez le nom de votre ville');
-      else if (!city) e.city = t('shop.errCity', 'Indiquez votre ville');
-      if (form.address.trim().length < 5) e.address = t('shop.errAddress', 'Indiquez votre adresse de livraison');
-    }
-    return e;
+    const { bot, ...problems } = checkoutProblems(form); // eslint-disable-line no-unused-vars
+    return Object.fromEntries(Object.entries(problems).map(([field, code]) => [field, MESSAGES[code]()]));
   };
 
   const submit = async (ev) => {
@@ -2253,6 +2294,10 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
         first?.focus({ preventScroll: true });
         first?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
       });
+      return;
+    }
+    if (checkoutProblems(form).bot) { // the hidden field: only robots fill it, the server would refuse
+      setSubmitError(t('shop.errGeneric', "La commande n'a pas pu être envoyée. Vérifiez vos informations et réessayez."));
       return;
     }
     setSending(true);

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { SHOP_TAGS, tagHeading } from './src/pages/shop/shopTags.js'
 
 // The API builds the Arabic shop pages (/ar/shop…) for Google with the same Arabic product names
 // as the web app: they are copied next to index.html as shop-i18n/products-ar.json.
@@ -8,6 +9,9 @@ const shopArabicNames = () => ({
   name: 'shop-arabic-names',
   generateBundle() {
     this.emitFile({ type: 'asset', fileName: 'shop-i18n/products-ar.json', source: readFileSync('src/pages/shop/products-ar.json', 'utf8') })
+    // And one page per tag (/shop?tag=creatine) named as the web app names it.
+    const tags = Object.fromEntries(SHOP_TAGS.map((t) => [t.slug, { fr: tagHeading(t.slug, 'fr'), ar: tagHeading(t.slug, 'ar') }]))
+    this.emitFile({ type: 'asset', fileName: 'shop-i18n/tags.json', source: JSON.stringify(tags) })
   },
 })
 

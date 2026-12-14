@@ -22,10 +22,16 @@ const EMPTY_PRODUCT = {
   image_url: '',
   promo: '',
   tags: [],
+  brand: '',
   nutrition: '',
   ingredients: '',
   variants: []
 };
+
+// Brands already sold, offered as suggestions (any other name can be typed). The shop gives Google
+// the brand of each product (JSON-LD "brand").
+const KNOWN_BRANDS = ['Applied Nutrition', 'BioTechUSA', 'Cellucor', 'DY Nutrition', 'Dymatize', 'FAFA', 'Hiro.Lab', 'HX Nutrition',
+  'JNX Sports', 'Lazar Angelov', 'MuscleTech', 'NOW Foods', 'Optimum Nutrition', 'OstroVit', 'Pakka', 'Rule 1'];
 
 const getFirstImage = (url) => {
   if (!url) return null;
@@ -169,6 +175,7 @@ function ProductForm({ initial, onSave, onClose }) {
       price,
       promo: promo > 0 ? promo : null,
       tags: form.tags || [],
+      brand: (form.brand || '').trim() || null,
       nutrition: (form.nutrition || '').trim() || null,
       ingredients: (form.ingredients || '').trim() || null,
       stock: useVariants ? variantsTotal : parseInt(form.stock, 10),
@@ -229,6 +236,11 @@ function ProductForm({ initial, onSave, onClose }) {
           <label htmlFor="pf-name">{t('store.form.name', 'Nom du produit')} *</label>
           <input id="pf-name" value={form.name} maxLength={100} onChange={(e) => set('name', e.target.value)} placeholder="Ex : Whey Protein Gold Standard 2,27 kg" aria-invalid={!!errors.name} aria-describedby={errors.name ? 'pf-err-name' : undefined} />
           {err('name')}
+        </div>
+        <div className="form-group">
+          <label htmlFor="pf-brand">{t('store.form.brand', 'Marque')}</label>
+          <input id="pf-brand" list="pf-brands" value={form.brand || ''} maxLength={60} onChange={(e) => set('brand', e.target.value)} placeholder={t('store.form.brandPh', 'Ex : Dymatize (vide si aucune)')} />
+          <datalist id="pf-brands">{KNOWN_BRANDS.map((b) => <option key={b} value={b} />)}</datalist>
         </div>
         <div className="form-group">
           <label htmlFor="pf-cat">{t('store.form.category', 'Catégorie')}</label>

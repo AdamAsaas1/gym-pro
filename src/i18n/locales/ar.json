@@ -1197,6 +1197,7 @@
     "checkoutLeft": "أضف {{amount}} إلى السلة للحصول على التوصيل المجاني.",
     "upsellTitle": "أضف شيكر",
     "upsellSub": "لخلط البروتين بدون كتل.",
+    "upsellSubOther": "لخلط المكمّل بدون كتل.",
     "upsellUnlock": "يمنحك التوصيل المجاني",
     "upsellAdd": "إضافة",
     "soldOut": "نفد",
