@@ -2213,9 +2213,12 @@ function CartPanel({ lines, count, subtotal, deal, info, freeFrom, products, wa,
         </div>
       ) : (
         <>
-          <CartBar items={barItems(lines)} lift={reached} />
-          {freeFrom && <div className="ps-cart__top"><FreeShippingMeter subtotal={goods} freeFrom={freeFrom} /></div>}
           <div className="ps-cart__body">
+          <CartBar items={barItems(lines)} lift={reached} />
+          <div className="ps-cart__top">
+            <FreeShippingMeter subtotal={goods} freeFrom={freeFrom} />
+            {!reached && info && <p className="ps-hint"><Truck size={15} /> {t('shop.shippingHint', 'Livraison : {{city}} {{local}}, autres villes {{other}}', { city: placeName(info.local_city), local: fmt(info.fee_local), other: fmt(info.fee_other) })}</p>}
+          </div>
           <ul className="ps-lines">
             {lines.map(({ key, product: p, variant, qty, photo }) => (
               <li key={key} className="ps-line">
@@ -2239,11 +2242,10 @@ function CartPanel({ lines, count, subtotal, deal, info, freeFrom, products, wa,
             {deal?.amount > 0 && <div className="ps-sum"><span>{t('shop.subtotal', 'Sous-total')}</span><span>{fmt(subtotal)}</span></div>}
             {deal?.amount > 0 && <div className="ps-sum rk-deal"><span>{t('shop.packDeal', 'Remise packs')} · {deal.names.join(', ')}</span><span>−{fmt(deal.amount)}</span></div>}
             <div className="ps-sum"><span>{deal?.amount > 0 ? t('shop.afterDeal', 'Après remise') : t('shop.subtotal', 'Sous-total')}</span><strong>{fmt(goods)}</strong></div>
-            {freeFrom && goods >= freeFrom
-              ? <p className="ps-hint"><Gift size={15} /> {t('shop.freeDoneHint', 'Livraison offerte partout au Maroc.')}</p>
-              : info && <p className="ps-hint"><Truck size={15} /> {t('shop.shippingHint', 'Livraison : {{city}} {{local}}, autres villes {{other}}', { city: placeName(info.local_city), local: fmt(info.fee_local), other: fmt(info.fee_other) })}</p>}
+            <div className="ps-cart__cta">
             <button className="ps-btn ps-btn--dark ps-btn--block" onClick={onCheckout}>{t('shop.checkout', 'Commander')} <ArrowRight size={17} className="flip-rtl" /></button>
-            {wa && <a className="ps-btn ps-btn--wa-line ps-btn--block" href={waLink(wa, waText())} target="_blank" rel="noreferrer"><MessageCircle size={17} /> {t('shop.orderCartWa', 'Commander via WhatsApp')}</a>}
+            {wa && <a className="ps-btn ps-btn--wa-line ps-btn--block" href={waLink(wa, waText())} target="_blank" rel="noreferrer"><MessageCircle size={17} /> <span>{t('shop.orderCartWa', 'Commander via WhatsApp')}</span></a>}
+            </div>
           </div>
         </>
       )}
@@ -2358,6 +2360,7 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
     <form onSubmit={submit} className="ps-checkout" noValidate>
       <DrawerHead title={t('shop.yourInfo', 'Vos informations')} onBack={onBack} />
 
+      <div className="ps-checkout__scroll">
       <div className="ps-form">
         <label className="ps-field">
           <span>{t('shop.fullName', 'Nom complet')}</span>
@@ -2422,7 +2425,17 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
         <input className="ps-hp" tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => set('website', e.target.value)} aria-hidden="true" />
       </div>
 
-      <div className="ps-drawer__foot">
+      <section className="ps-recap" aria-labelledby="recap-title">
+        <h3 id="recap-title">{t('shop.yourOrder', 'Votre commande')}</h3>
+        <ul>
+          {lines.map(({ key, product: p, variant, qty, photo }) => (
+            <li key={key}>
+              <span className="ps-recap__img"><ProductImage src={photo} alt="" name="" category={p.category} cut w={320} /></span>
+              <span className="ps-recap__name">{qty} × {p.name}{variant ? ` — ${variant.name}` : ''}</span>
+              <b>{fmt(unitPrice(p) * qty)}</b>
+            </li>
+          ))}
+        </ul>
         {remindDay && (
           <button type="button" className={`rk-remind${remind ? ' is-on' : ''}`} onClick={() => setRemind((v) => !v)}
             role="switch" aria-checked={remind} aria-labelledby="remind-title" aria-describedby="remind-sub">
@@ -2439,13 +2452,18 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
             ? <span className="ps-freetag"><s>{fmt(baseFee)}</s> {t('shop.freeShipping', 'Offerte')}</span>
             : (fee ? fmt(fee) : t('shop.free', 'Gratuit'))}</span>
         </div>
+        {form.delivery === 'delivery' && freeFrom && !freeReached && (
+          <p className="ps-hint ps-hint--lime"><Gift size={15} /> {t('shop.checkoutLeft', 'Ajoutez {{amount}} au panier pour la livraison offerte.', { amount: fmt(freeFrom - goods) })}</p>
+        )}
+        <p className="ps-hint"><Phone size={14} /> {t('shop.callHint', 'Nous vous appelons pour confirmer avant l’envoi.')}</p>
+      </section>
+      </div>
+
+      <div className="ps-drawer__foot">
         <div className="ps-sum ps-sum--total">
           <span>{form.delivery === 'pickup' ? t('shop.totalPickup', 'Total à payer au retrait') : t('shop.totalCod', 'Total à payer à la réception')}</span>
           <strong key={`total-${total}`} className="is-live">{fmt(total)}</strong>
         </div>
-        {form.delivery === 'delivery' && freeFrom && !freeReached && (
-          <p className="ps-hint ps-hint--lime"><Gift size={15} /> {t('shop.checkoutLeft', 'Ajoutez {{amount}} au panier pour la livraison offerte.', { amount: fmt(freeFrom - goods) })}</p>
-        )}
         {submitError && <p className="ps-err ps-err--block" role="alert">{submitError}</p>}
         <button type="submit" className="ps-btn ps-btn--dark ps-btn--block" disabled={sending}>
           {sending ? t('shop.sending', 'Envoi…') : t('shop.confirmOrder', 'Confirmer la commande')}
@@ -2454,7 +2472,6 @@ function CheckoutPanel({ lines, subtotal, deal, info, freeFrom, onBack, onDone, 
           {t('shop.agree', 'En commandant, vous acceptez nos')}{' '}
           <a href={legalPath('conditions-de-vente')} target="_blank" rel="noopener">{t('shop.agreeLink', 'conditions de vente')}</a>.
         </p>
-        <p className="ps-hint"><Phone size={14} /> {t('shop.callHint', 'Nous vous appelons pour confirmer avant l’envoi.')}</p>
       </div>
     </form>
   );
@@ -2493,7 +2510,7 @@ function DonePanel({ order, info, onClose, onTrack }) {
           <div ref={stampRef} className="rk-stamp2" dir="ltr"><small>{t('shop.orderNumber', 'Numéro de commande')}</small><b>{order.reference}</b></div>
           {qr && <img className="ps-done__qr" src={qr} alt={`QR ${order.reference}`} />}
           <ol className="ps-steps">
-            <li className="is-done"><span>{t('shop.stampIssued', 'Commande reçue')}</span><small dir="ltr">{issued}</small></li>
+            <li className="is-done"><span>{t('shop.stampIssued', 'Commande reçue')}</span><small dir="auto">{issued}</small></li>
             <li><span>{t('shop.stampCall', 'Appel de confirmation')}</span><small>{t('shop.stampSoon', 'À venir')}</small></li>
             <li><span>{pickup ? t('shop.stampReady', 'Prête à la salle') : t('shop.stampShipped', 'Expédiée')}</span><small>{t('shop.stampSoon', 'À venir')}</small></li>
           </ol>

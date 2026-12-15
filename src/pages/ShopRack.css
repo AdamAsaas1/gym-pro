@@ -314,6 +314,10 @@
 .ps-line__img img.is-raw { border-radius: 8px; background: #f3f3ee; }
 .ps-upsell { background: var(--ps-soft); }
 .ps-upsell__item { background: var(--ps-card); }
+/* the light theme multiplies photos with their background: on black that turns them black */
+.ps-upsell__img img, .ps-flavour__img img, .ps-search__miniimg img { mix-blend-mode: normal; }
+.ps-upsell__img { background: none; }
+.ps-upsell__img img { padding: 0; }
 .ps-upsell__add { color: var(--ps-ink); border-color: #3a3c33; background: transparent; }
 .ps-upsell__add:hover, .ps-upsell__add:focus-visible { background: var(--ps-lime); color: var(--ps-dark); border-color: var(--ps-lime); }
 .ps-freeship__bar { background: #24261f; }
@@ -737,3 +741,53 @@ a.ps-card__name { color: var(--ps-ink); }
 
 /* Placeholders holding the hero's price and hint while the catalogue loads (see RackHero). */
 .rk-hero__tag.is-wait, .rk-hero__hint.is-wait { visibility: hidden; }
+
+/* Cart and checkout: the products and the fields get the room. Only the amount and the buttons
+   stay at the bottom; the barbell, the delivery meter and the order's details scroll. */
+.ps-cart__body, .ps-checkout__scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3a3c33 transparent; }
+.ps-cart__body > * { flex-shrink: 0; }
+.ps-checkout__scroll .ps-form { overflow: visible; }
+.ps-cart__top { display: grid; gap: 10px; }
+.ps-freeship.is-done .ps-freeship__bar { display: none; }
+.ps-cart__cta { display: grid; gap: 10px; }
+.ps-drawer__foot .ps-sum--total { padding-top: 0; border-top: 0; }
+.ps-recap { display: grid; gap: 10px; padding: 4px 16px 20px; }
+.ps-recap h3 { margin: 0; font: 800 1.35rem/1.1 var(--ps-display); color: var(--ps-ink); }
+.ps-recap ul { list-style: none; display: grid; gap: 10px; margin: 0; padding: 0 0 12px; border-bottom: 1px solid var(--ps-line); }
+.ps-recap li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.ps-recap__img { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: var(--ps-card); overflow: hidden; container-type: inline-size; }
+.ps-recap__img img { width: 100%; height: 100%; object-fit: contain; }
+.ps-recap__img img.is-cut { padding: 4px; }
+.ps-recap__name { font-size: .88rem; line-height: 1.35; color: var(--ps-ink); }
+.ps-recap li b { white-space: nowrap; unicode-bidi: isolate; font-size: .92rem; }
+.ps-recap .rk-remind { margin: 4px 0; }
+/* the list's arrow was drawn by the phone in black on black */
+.ps-field select { appearance: none; padding-inline-end: 44px; background: #1b1c16 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23c6f135' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 16px center / 16px no-repeat; }
+[dir="rtl"] .ps-field select { background-position: left 16px center; }
+.ps-field select option { background: #17180f; color: var(--ps-ink); }
+/* phones and laptops with a low window */
+@media (max-height: 859px) {
+  .ps-drawer .ps-cart__body .rk-bar { height: 104px; }
+  .ps-drawer__head { min-height: 56px; }
+  .ps-drawer__foot { gap: 8px; padding-block: 12px calc(12px + env(safe-area-inset-bottom)); }
+  .ps-line { padding-block: 12px; }
+}
+@media (max-height: 759px) {
+  .ps-cart__cta:has(.ps-btn--wa-line) { grid-template-columns: minmax(0, 1fr) 56px; }
+  .ps-cart__cta .ps-btn--wa-line { padding-inline: 0; }
+  .ps-cart__cta .ps-btn--wa-line span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-height: 619px) { .ps-drawer .ps-cart__body .rk-bar { display: none; } }
+/* order confirmed, low window: the order number must be seen without scrolling under the buttons */
+.rk-done__h { line-height: 1.02; }
+@media (max-height: 759px) {
+  .rk-done .ps-drawer__head h2 { font-size: 1.35rem; text-wrap: balance; }
+  .rk-done .rk-bar { height: 96px; }
+  .rk-done .rk-done__k { display: none; }
+  .rk-done .rk-done__h { font-size: 2rem; }
+  .rk-done .ps-drawer__foot { display: grid; grid-template-columns: 1fr 1fr; }
+  .rk-done .ps-drawer__foot .ps-btn--wa { grid-column: 1 / -1; }
+  .rk-done .ps-drawer__foot .ps-btn--line { padding-inline: 6px; font-size: .85rem; }
+  .rk-done .ps-drawer__foot .ps-btn--line svg { display: none; }
+}
+@media (max-height: 619px) { .rk-done .rk-bar { display: none; } }
